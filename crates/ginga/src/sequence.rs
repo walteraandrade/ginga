@@ -49,8 +49,9 @@ pub struct Sequence {
     start: Duration,
     last: Step,
     settles: Duration,
-    /// Each step is at its target once its delay is over, with no motion.
-    still: bool,
+    /// Under reduced motion: no schedule, and each step drops its movement
+    /// after its own delay, keeping a look's fades.
+    reduced: bool,
 }
 
 /// What a [`Sequence`] can start: a value or a look, given a target with a
@@ -76,14 +77,16 @@ pub trait Retarget: sealed::Sealed {
     /// How it gets there.
     type Transition;
     /// Heads for `target` from `now`, its transition starting `delay` later,
-    /// after a delay of its own, and with no motion when `still`. Returns
-    /// when it starts to move: for a look, when the first value it names does.
+    /// after a delay of its own. When `reduced`, its transition is the one
+    /// for reduced motion: a value's movement is dropped after its delay, and
+    /// a look's fades are kept. Returns when it starts to move: for a look,
+    /// when the first value it names does.
     fn retarget(
         &mut self,
         target: Self::Target,
         transition: Self::Transition,
         delay: Duration,
-        still: bool,
+        reduced: bool,
         now: Duration,
     ) -> Duration;
     /// When it is settled on its target, as its own `settles_at` says.
@@ -106,10 +109,11 @@ impl<T: Animatable> Retarget for Motion<T> {
         target: T,
         transition: Transition,
         delay: Duration,
-        still: bool,
+        reduced: bool,
         now: Duration,
     ) -> Duration {
-        let transition = if still {
+        // A bare value is never taken for a fade.
+        let transition = if reduced {
             transition.without_motion()
         } else {
             transition
@@ -133,11 +137,11 @@ impl Retarget for LookMotion {
         target: crate::Look,
         transitions: Transitions,
         delay: Duration,
-        still: bool,
+        reduced: bool,
         now: Duration,
     ) -> Duration {
-        let transitions = if still {
-            transitions.without_motion()
+        let transitions = if reduced {
+            transitions.for_reduced_motion()
         } else {
             transitions
         };
@@ -188,32 +192,36 @@ impl Sequence {
             start: now,
             last: none,
             settles: now,
-            still: false,
+            reduced: false,
         }
     }
 
-    /// The same sequence with no motion and no schedule: each step holds
-    /// still only for its transition's own delay, then is at its target at
-    /// once, as a variant's elements are under reduced motion. For reduced
-    /// motion: a step says it starts and ends after its own delay.
+    /// The same sequence for reduced motion: no schedule, and no movement.
+    /// Each step waits only for its transition's own delay. A [`Motion`] step
+    /// is then at its target at once. A [`LookMotion`] step keeps its fades,
+    /// as [`Transitions::for_reduced_motion`] does: its opacity and colors
+    /// keep their transitions, its other values are at their target at once.
+    /// A step ends, and the sequence settles, when its last fade does.
     ///
     /// ```
     /// use std::time::Duration;
-    /// use ginga::{Easing, Motion, Sequence, Tween};
+    /// use ginga::{Easing, Look, LookMotion, Motion, Sequence, Transitions, Tween};
     ///
     /// let ms = Duration::from_millis;
     /// let fade = Tween::new(ms(100), Easing::Linear);
-    /// let (mut title, mut body) = (Motion::at(0.0), Motion::at(0.0));
-    /// let mut entrance = Sequence::starting_at(ms(0)).without_motion();
-    /// entrance.then(&mut title, 1.0, fade);
-    /// entrance.then(&mut body, 1.0, fade);
-    /// assert_eq!((title.sample(ms(0)).value, body.sample(ms(0)).value), (1.0, 1.0));
-    /// assert_eq!(entrance.settles_at(), ms(0));
+    /// let mut card = LookMotion::at(Look::new().offset(0.0, 16.0).opacity(0.0));
+    /// let mut count = Motion::at(0.0);
+    /// let mut entrance = Sequence::starting_at(ms(0)).for_reduced_motion();
+    /// entrance.then(&mut card, Look::new().offset(0.0, 0.0).opacity(1.0), Transitions::new().all(fade));
+    /// entrance.then(&mut count, 10.0, fade);
+    /// assert_eq!(card.sample(ms(50)).value, Look::new().offset(0.0, 0.0).opacity(0.5));
+    /// assert_eq!(count.sample(ms(0)).value, 10.0);
+    /// assert_eq!(entrance.settles_at(), ms(100));
     /// ```
     #[must_use]
-    pub const fn without_motion(self) -> Self {
+    pub const fn for_reduced_motion(self) -> Self {
         Self {
-            still: true,
+            reduced: true,
             ..self
         }
     }
@@ -254,13 +262,13 @@ impl Sequence {
         target: M::Target,
         transition: impl Into<M::Transition>,
     ) -> Step {
-        // With no motion there is no schedule: only the step's own delay.
-        let place = if self.still {
+        // Under reduced motion there is no schedule: only the step's own delay.
+        let place = if self.reduced {
             Duration::ZERO
         } else {
             starts.saturating_sub(self.start)
         };
-        let starts = motion.retarget(target, transition.into(), place, self.still, self.start);
+        let starts = motion.retarget(target, transition.into(), place, self.reduced, self.start);
         let settles = Retarget::settles_at(motion);
         // A motion already on its target ended when its target was set,
         // before its place: then the step ends where it starts.
@@ -577,18 +585,23 @@ button  1300 ms to 1400 ms
     }
 
     #[test]
-    fn without_motion_each_step_is_there_after_its_own_delay_only() {
+    fn for_reduced_motion_each_step_waits_its_own_delay_and_a_look_keeps_its_fades() {
         use crate::Look;
-        let mut card = LookMotion::at(Look::new().opacity(0.0));
+        let mut card = LookMotion::at(Look::new().offset(0.0, 16.0).opacity(0.0));
         let mut count = Motion::at(0.0);
-        let mut entrance = Sequence::starting_at(ms(0)).without_motion();
-        entrance.then(
+        let mut entrance = Sequence::starting_at(ms(0)).for_reduced_motion();
+        let look = entrance.then(
             &mut card,
-            Look::new().opacity(1.0),
+            Look::new().offset(0.0, 0.0).opacity(1.0),
             Transitions::new().all(linear(100)),
         );
         let late = entrance.at(ms(500), &mut count, 10.0, linear(200).delay(ms(30)));
-        assert_eq!(card.sample(ms(0)).value.opacity, Some(1.0));
+        assert_eq!(
+            card.sample(ms(50)).value,
+            Look::new().offset(0.0, 0.0).opacity(0.5),
+            "the offset is there at once, the opacity fades"
+        );
+        assert_eq!(look.to_string(), "0 ms to 100 ms");
         assert_eq!(
             count.sample(ms(29)).value,
             0.0,
@@ -596,7 +609,35 @@ button  1300 ms to 1400 ms
         );
         assert_eq!(count.sample(ms(30)).value, 10.0, "then is there at once");
         assert_eq!(late.to_string(), "30 ms to 30 ms");
-        assert_eq!(entrance.settles_at(), ms(30));
+        assert_eq!(entrance.settles_at(), ms(100), "when the fade ends");
+    }
+
+    #[test]
+    fn for_reduced_motion_a_delayed_look_step_fades_after_its_own_delay() {
+        use crate::Look;
+        let mut card = LookMotion::at(Look::new().width(0.0).opacity(0.0));
+        let mut entrance = Sequence::starting_at(ms(0)).for_reduced_motion();
+        entrance.then(&mut Motion::at(0.0), 1.0, linear(300));
+        let step = entrance.then(
+            &mut card,
+            Look::new().width(100.0).opacity(1.0),
+            Transitions::new().all(linear(100).delay(ms(20))),
+        );
+        assert_eq!(
+            step.to_string(),
+            "20 ms to 120 ms",
+            "no schedule, its delay"
+        );
+        assert_eq!(
+            card.sample(ms(19)).value,
+            Look::new().width(0.0).opacity(0.0)
+        );
+        assert_eq!(
+            card.sample(ms(70)).value,
+            Look::new().width(100.0).opacity(0.5)
+        );
+        assert!(card.sample(ms(120)).settled);
+        assert_eq!(entrance.settles_at(), ms(120));
     }
 
     #[test]

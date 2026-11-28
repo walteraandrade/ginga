@@ -251,9 +251,9 @@ pub fn unless_reduced(transition: impl Into<Transition>, cx: &App) -> Transition
 }
 
 /// A [`Sequence`] that starts at `now`, a time on the view's [`Clock`]. Under
-/// reduced motion it has no motion and no schedule
-/// ([`Sequence::without_motion`]): each step is at its target once its own
-/// delay is over.
+/// reduced motion it has no schedule and no movement
+/// ([`Sequence::for_reduced_motion`]): each step waits only for its own
+/// delay, then a value is at its target at once and a look keeps its fades.
 ///
 /// ```ignore
 /// // On a click, with the view's clock and its engine motions:
@@ -266,7 +266,7 @@ pub fn unless_reduced(transition: impl Into<Transition>, cx: &App) -> Transition
 pub fn sequence(now: Duration, cx: &App) -> Sequence {
     let sequence = Sequence::starting_at(now);
     if reduced(cx) {
-        sequence.without_motion()
+        sequence.for_reduced_motion()
     } else {
         sequence
     }

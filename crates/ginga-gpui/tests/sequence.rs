@@ -64,17 +64,18 @@ fn a_look_then_a_value_follow_each_other_on_the_views_clock(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn under_reduced_motion_each_step_is_there_after_its_own_delay(cx: &mut TestAppContext) {
+fn under_reduced_motion_each_step_waits_its_own_delay_and_the_look_keeps_its_fade(
+    cx: &mut TestAppContext,
+) {
     cx.update(|cx| cx.set_reduce_motion(true));
+    let values = entrance(cx, &[0, 20, 39, 40, 70, 120, 340]);
+    let counts: Vec<f32> = values.iter().map(|&(_, count)| count).collect();
     assert_eq!(
-        entrance(cx, &[0, 19, 20, 39, 40, 340]),
-        [
-            (0.0, 0.0),
-            (0.0, 0.0),
-            (1.0, 0.0),
-            (1.0, 0.0),
-            (1.0, 10.0),
-            (1.0, 10.0)
-        ]
+        counts,
+        [0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0],
+        "no schedule: the count is there at once after its own 40 ms"
     );
+    assert_eq!(values[1].0, 0.0, "the fade waits its own 20 ms");
+    assert_eq!(values[4].0, 0.5, "then fades on its transition");
+    assert_eq!(values[5].0, 1.0);
 }

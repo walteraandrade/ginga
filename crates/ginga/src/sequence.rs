@@ -650,6 +650,28 @@ button  1300 ms to 1400 ms
     }
 
     #[test]
+    fn for_reduced_motion_a_look_step_that_only_moves_is_there_after_its_delay() {
+        use crate::Look;
+        let mut card = LookMotion::at(Look::new().offset(0.0, 16.0).width(0.0));
+        let mut entrance = Sequence::starting_at(ms(0)).for_reduced_motion();
+        let step = entrance.then(
+            &mut card,
+            Look::new().offset(0.0, 0.0).width(100.0),
+            Transitions::new().all(linear(100).delay(ms(30))),
+        );
+        assert_eq!(step.to_string(), "30 ms to 30 ms", "no fade to wait for");
+        assert_eq!(
+            card.sample(ms(29)).value,
+            Look::new().offset(0.0, 16.0).width(0.0)
+        );
+        assert_eq!(
+            card.sample(ms(30)).value,
+            Look::new().offset(0.0, 0.0).width(100.0)
+        );
+        assert_eq!(entrance.settles_at(), ms(30));
+    }
+
+    #[test]
     fn a_look_starts_when_the_first_value_it_names_starts() {
         use crate::Look;
         // Only opacity is named, and only it waits: the values the look does

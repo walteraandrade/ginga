@@ -354,6 +354,7 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                 window.request_animation_frame();
             }
             let [first, second, here] = shown;
+            let anything = first.is_some() || second.is_some() || here.is_some();
             if here
                 .as_ref()
                 .is_some_and(|here| here.phase == Phase::Present)
@@ -418,7 +419,9 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                     mark.contains_focused(window, cx)
                 });
             }
-            self.mark = Some(kept.mark.clone());
+            // Only around content: an empty element's mark would be the
+            // closest focusable ancestor GPUI restores a lost focus to.
+            self.mark = anything.then(|| kept.mark.clone());
             ((element, gone), kept)
         });
         let layout = element.request_layout(window, cx);

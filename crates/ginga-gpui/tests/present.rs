@@ -674,3 +674,24 @@ fn a_focus_moved_when_it_is_lost_stays_moved_after_an_instant_way_out(cx: &mut T
     stage.want(None);
     assert!(stage.is_focused(&outside));
 }
+
+#[gpui::test]
+fn a_lost_focus_is_not_restored_to_an_empty_present(cx: &mut TestAppContext) {
+    let mut stage = open_with(cx, Some("field"), Swap::Sync, Ways::Instant, Duration::ZERO);
+    let focus = stage.focus.clone();
+    stage.cx.update(|window, cx| {
+        stage.view.update(cx, |stage, cx| {
+            stage.restore = Some(cx.on_focus_lost(window, |_, window, cx| {
+                if let Some(target) = window.focus_lost_restore_target(cx) {
+                    target.focus(window, cx);
+                }
+            }));
+        });
+    });
+    stage.focus(&focus);
+    stage.want(None);
+    assert!(
+        stage.cx.update(|window, cx| window.focused(cx)).is_none(),
+        "nothing around the field takes a focus, so none is restored"
+    );
+}

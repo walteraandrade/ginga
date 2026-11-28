@@ -3,7 +3,9 @@
 
 use ginga::{Phase, Shown};
 
-use crate::Drawn;
+use std::{cell::RefCell, rc::Rc};
+
+use crate::{Drawn, Marks};
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Styled, Window, div,
@@ -23,8 +25,8 @@ pub trait CoverExt {
     /// motion, is over before a frame draws it leaving. Covered from a
     /// [`Drawn`], what [`Presence::frame`](crate::Presence::frame) returns,
     /// the focus is taken away all the same, on the first frame without it.
-    /// From another [`Shown`], such as one a list hands out, there is
-    /// nothing to cover then: take the focus away where you hide it.
+    /// From another [`Shown`], such as one a list hands out, or `*drawn`,
+    /// there is nothing to cover then: take the focus away where you hide it.
     ///
     /// ```ignore
     /// if let Some(shown) = self.panel.frame(window, cx) {
@@ -40,7 +42,8 @@ impl<T> CoverExt for Shown<'_, T> {
         Covered {
             element: Some(element),
             leaving: self.phase == Phase::Exiting,
-            presence: None,
+            marks: None,
+            mark: None,
         }
     }
 }
@@ -50,7 +53,8 @@ impl<T> CoverExt for Drawn<'_, T> {
         Covered {
             element: Some(element),
             leaving: self.phase == Phase::Exiting,
-            presence: Some(self.focus.clone()),
+            marks: Some(self.marks.clone()),
+            mark: None,
         }
     }
 }
@@ -65,9 +69,12 @@ impl<E: IntoElement + ParentElement + Styled + InteractiveElement + 'static> Cov
 pub struct Covered<E> {
     element: Option<E>,
     leaving: bool,
-    /// The presence's own handle, set on what is covered so the presence can
-    /// tell, on the frame after, whether the focus was inside.
-    presence: Option<FocusHandle>,
+    /// The presence's marks, when covered from a [`Drawn`]: this cover takes
+    /// one and sets it on what it covers, so the presence can tell, on the
+    /// frame after, whether the focus was inside.
+    marks: Option<Rc<RefCell<Marks>>>,
+    /// The mark this cover took, set as it is prepainted.
+    mark: Option<FocusHandle>,
 }
 
 /// The element's own style, so a covered element can still be styled, such
@@ -109,6 +116,7 @@ impl<E: Coverable> Element for Covered<E> {
         cx: &mut App,
     ) -> (LayoutId, AnyElement) {
         let mut covered = self.element.take().expect("an element is laid out once");
+        self.mark = self.marks.as_ref().map(|marks| marks.borrow_mut().take(cx));
         if self.leaving {
             if covered.style().position.is_none() {
                 covered = covered.relative();
@@ -144,8 +152,8 @@ impl<E: Coverable> Element for Covered<E> {
     ) {
         // Without `track_focus`, so a click on the content does not focus
         // it: the handle only marks what lies inside.
-        if let Some(presence) = &self.presence {
-            window.set_focus_handle(presence, cx);
+        if let Some(mark) = &self.mark {
+            window.set_focus_handle(mark, cx);
         }
         element.prepaint(window, cx);
     }

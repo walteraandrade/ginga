@@ -26,7 +26,11 @@
 
 #![forbid(unsafe_code)]
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 pub use cover::{CoverExt, Coverable, Covered};
 pub use drag::{Drag, DragExt, DragState, Dragged};
@@ -354,15 +358,84 @@ impl<T: Animate> Motion<T> {
 ///
 /// `show` and `hide` move at once under reduced motion,
 /// after the transition's delay (see [`unless_reduced`]).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Presence<T> {
     engine: ginga::Presence<T>,
     clock: Clock,
-    /// Lies over what [`Drawn::cover`] covers, to tell whether the focus is
-    /// inside it. Made on the first frame.
-    focus: Option<FocusHandle>,
-    /// The last frame drew the content.
-    drawn: bool,
+    /// The marks [`Drawn::cover`] sets on what it covers, to tell whether
+    /// the focus is inside.
+    marks: Rc<RefCell<Marks>>,
+}
+
+/// A clone has marks of its own: a mark is one place in the focus tree, so
+/// two presences sharing one would read each other's focus.
+impl<T: Clone> Clone for Presence<T> {
+    fn clone(&self) -> Self {
+        Self {
+            engine: self.engine.clone(),
+            clock: self.clock,
+            marks: Rc::default(),
+        }
+    }
+}
+
+/// The focus handles one presence's covers set on what they cover, one for
+/// each cover, kept from frame to frame so no frame at rest makes one.
+#[derive(Debug, Default)]
+pub(crate) struct Marks {
+    handles: Vec<FocusHandle>,
+    /// How many covers took a mark this frame.
+    taken: usize,
+    /// How many took one the frame before, whose focus tree is the window's
+    /// rendered frame while this one renders.
+    taken_before: usize,
+}
+
+impl Marks {
+    /// A mark for one more cover this frame.
+    pub(crate) fn take(&mut self, cx: &App) -> FocusHandle {
+        if self.taken == self.handles.len() {
+            self.handles.push(cx.focus_handle());
+        }
+        self.taken += 1;
+        self.handles[self.taken - 1].clone()
+    }
+
+    /// A new frame begins: what was taken is the frame before's.
+    fn begin_frame(&mut self) {
+        self.taken_before = core::mem::take(&mut self.taken);
+    }
+
+    /// The focus is inside what the covers of the rendered frame covered.
+    fn held_before(&self, window: &Window, cx: &App) -> bool {
+        self.handles[..self.taken_before]
+            .iter()
+            .any(|mark| mark.contains_focused(window, cx))
+    }
+
+    /// The focus is inside what the covers of this frame cover, read once it
+    /// is drawn.
+    fn held(&self, window: &Window, cx: &App) -> bool {
+        self.handles[..self.taken]
+            .iter()
+            .any(|mark| mark.contains_focused(window, cx))
+    }
+}
+
+/// Takes the focus away once this frame is drawn: it was in content that is
+/// gone. Not if something moved it in the meantime, as a focus-lost listener
+/// or an `on_gone` may, nor if `held` finds it still in something drawn.
+pub(crate) fn take_the_focus_once_drawn(
+    window: &mut Window,
+    cx: &mut App,
+    held: impl Fn(&Window, &App) -> bool + 'static,
+) {
+    let lost = window.focused(cx);
+    window.defer(cx, move |window, cx| {
+        if window.focused(cx) == lost && !held(window, cx) {
+            window.blur(cx);
+        }
+    });
 }
 
 impl<T> Default for Presence<T> {
@@ -378,8 +451,7 @@ impl<T> Presence<T> {
         Self {
             engine: ginga::Presence::absent(),
             clock: Clock::default(),
-            focus: None,
-            drawn: false,
+            marks: Rc::default(),
         }
     }
 
@@ -389,8 +461,7 @@ impl<T> Presence<T> {
         Self {
             engine: ginga::Presence::present(content),
             clock: Clock::default(),
-            focus: None,
-            drawn: false,
+            marks: Rc::default(),
         }
     }
 
@@ -406,8 +477,7 @@ impl<T> Presence<T> {
         Self {
             engine: ginga::Presence::leaving(content, unless_reduced(exit, cx), now),
             clock,
-            focus: None,
-            drawn: false,
+            marks: Rc::default(),
         }
     }
 
@@ -441,27 +511,28 @@ impl<T> Presence<T> {
         if self.engine.frame(now).is_some_and(|shown| shown.moving()) {
             window.request_animation_frame();
         }
-        let here = self.engine.sample(now).is_some();
-        let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        // Gone since the last frame: the frame before this one was the last
-        // to draw it, so its focus tree says whether the focus is inside.
-        if self.drawn && !here && focus.contains_focused(window, cx) {
-            let lost = window.focused(cx);
-            // Unless something else took the focus in the meantime.
-            window.defer(cx, move |window, cx| {
-                if window.focused(cx) == lost {
-                    window.blur(cx);
-                }
+        let shown = self.engine.sample(now);
+        let mut marks = self.marks.borrow_mut();
+        marks.begin_frame();
+        // Gone since the last frame, which was the last to draw it: its focus
+        // tree says whether the focus was inside.
+        if shown.is_none() && marks.held_before(window, cx) {
+            let marks = self.marks.clone();
+            take_the_focus_once_drawn(window, cx, move |window, cx| {
+                marks.borrow().held(window, cx)
             });
         }
-        self.drawn = here;
-        self.engine.sample(now).map(|shown| Drawn { shown, focus })
+        drop(marks);
+        shown.map(|shown| Drawn {
+            shown,
+            marks: self.marks.clone(),
+        })
     }
 
     /// What [`frame`](Self::frame) would hand back now, read from `&self`
     /// with no window: for an event handler, between frames. It asks for no
     /// frame and lets go of nothing. While rendering, call `frame` once and
-    /// hand on the [`Shown`] it returns: a second read of the time in one
+    /// hand on the [`Drawn`] it returns: a second read of the time in one
     /// render can disagree with the first.
     #[must_use]
     pub fn sample(&self, cx: &App) -> Option<Shown<'_, T>> {
@@ -485,11 +556,32 @@ impl<T> Presence<T> {
 
 /// What a [`Presence`] draws this frame: its [`Shown`], read through it as
 /// `drawn.content`, `drawn.phase` and `drawn.progress`, and what
-/// [`cover`](Self::cover) needs to take the focus away once it is gone.
-#[derive(Debug, Clone)]
+/// [`cover`](CoverExt::cover) needs to take the focus away once it is gone.
+///
+/// Cover from the `Drawn` itself. `*drawn`, or a `&Shown` taken from it, is
+/// the plain [`Shown`], whose cover has no mark: content it covers keeps
+/// the focus when a way out takes no time.
 pub struct Drawn<'a, T> {
     shown: Shown<'a, T>,
-    pub(crate) focus: FocusHandle,
+    pub(crate) marks: Rc<RefCell<Marks>>,
+}
+
+impl<T> Clone for Drawn<'_, T> {
+    fn clone(&self) -> Self {
+        Self {
+            shown: Shown { ..self.shown },
+            marks: self.marks.clone(),
+        }
+    }
+}
+
+impl<T> core::fmt::Debug for Drawn<'_, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Drawn")
+            .field("phase", &self.shown.phase)
+            .field("progress", &self.shown.progress)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, T> core::ops::Deref for Drawn<'a, T> {

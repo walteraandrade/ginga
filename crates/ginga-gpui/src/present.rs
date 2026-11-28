@@ -413,11 +413,9 @@ impl<T: PartialEq + 'static> Element for Present<T> {
             // focus tree says it was in the element. If, once this frame is
             // drawn, it is not, it was in what went.
             if !gone.is_empty() && kept.mark.contains_focused(window, cx) {
-                let (lost, mark) = (window.focused(cx), kept.mark.clone());
-                window.defer(cx, move |window, cx| {
-                    if window.focused(cx) == lost && !mark.contains_focused(window, cx) {
-                        window.blur(cx);
-                    }
+                let mark = kept.mark.clone();
+                crate::take_the_focus_once_drawn(window, cx, move |window, cx| {
+                    mark.contains_focused(window, cx)
                 });
             }
             self.mark = Some(kept.mark.clone());

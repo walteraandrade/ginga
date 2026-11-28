@@ -389,6 +389,9 @@ pub(crate) struct Marks {
     /// How many took one the frame before, whose focus tree is the window's
     /// rendered frame while this one renders.
     taken_before: usize,
+    /// Hidden since the last frame: what it drew may be gone though content
+    /// is here again, shown at once after it.
+    hidden: bool,
 }
 
 impl Marks {
@@ -404,6 +407,7 @@ impl Marks {
     /// A new frame begins: what was taken is the frame before's.
     fn begin_frame(&mut self) {
         self.taken_before = core::mem::take(&mut self.taken);
+        self.hidden = false;
     }
 
     /// The focus is inside what the covers of the rendered frame covered.
@@ -493,6 +497,7 @@ impl<T> Presence<T> {
     pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App) {
         let now = self.clock.now(cx);
         self.engine.hide(unless_reduced(exit, cx), now);
+        self.marks.borrow_mut().hidden = true;
     }
 
     /// What to draw this frame, or `None` when nothing is here.
@@ -513,10 +518,11 @@ impl<T> Presence<T> {
         }
         let shown = self.engine.sample(now);
         let mut marks = self.marks.borrow_mut();
+        // Gone since the last frame, which was the last to draw it, or hidden
+        // and shown again: its focus tree says whether the focus was inside.
+        let changed = shown.is_none() || marks.hidden;
         marks.begin_frame();
-        // Gone since the last frame, which was the last to draw it: its focus
-        // tree says whether the focus was inside.
-        if shown.is_none() && marks.held_before(window, cx) {
+        if changed && marks.held_before(window, cx) {
             let marks = self.marks.clone();
             take_the_focus_once_drawn(window, cx, move |window, cx| {
                 marks.borrow().held(window, cx)

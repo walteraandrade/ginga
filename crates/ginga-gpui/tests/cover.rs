@@ -44,6 +44,8 @@ struct Page {
     other: Option<Presence<()>>,
     /// Moves the focus to the outside button when it is lost.
     restore: Option<Subscription>,
+    /// The panel draws its button.
+    with_button: bool,
 }
 
 impl Render for Page {
@@ -54,7 +56,10 @@ impl Render for Page {
             let panel = div()
                 .id("panel")
                 .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
-                .child(div().id("button").size(px(10.)).track_focus(&self.button));
+                .children(
+                    self.with_button
+                        .then(|| div().id("button").size(px(10.)).track_focus(&self.button)),
+                );
             let panel = match self.place {
                 Place::Flow => panel.size(px(50.)),
                 Place::Absolute => panel.absolute().left(px(5.)).top(px(5.)).size(px(50.)),
@@ -100,6 +105,7 @@ fn open(cx: &mut TestAppContext, place: Place) -> Opened<'_> {
             backdrop: false,
             other: None,
             restore: None,
+            with_button: true,
         }
     });
     cx.run_until_parked();
@@ -269,4 +275,32 @@ fn a_focus_moved_when_it_is_lost_stays_moved(cx: &mut TestAppContext) {
     page.focus(&button);
     page.change(|panel, cx| panel.hide(Transition::Instant, cx));
     assert!(page.is_focused(&outside));
+}
+
+#[gpui::test]
+fn hidden_at_once_and_shown_again_without_its_button_the_focus_goes(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    let button = page.button.clone();
+    page.focus(&button);
+    page.page(|page, _, cx| {
+        page.panel.hide(Transition::Instant, cx);
+        page.panel.show((), Transition::Instant, cx);
+        page.with_button = false;
+    });
+    assert!(!page.is_focused(&button), "the content it was in is gone");
+}
+
+#[gpui::test]
+fn hidden_at_once_and_shown_again_with_its_button_the_focus_stays(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    let button = page.button.clone();
+    page.focus(&button);
+    page.page(|page, _, cx| {
+        page.panel.hide(Transition::Instant, cx);
+        page.panel.show((), Transition::Instant, cx);
+    });
+    assert!(
+        page.is_focused(&button),
+        "the button is drawn again, inside"
+    );
 }

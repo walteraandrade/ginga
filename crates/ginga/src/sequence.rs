@@ -618,7 +618,15 @@ button  1300 ms to 1400 ms
         use crate::Look;
         let mut card = LookMotion::at(Look::new().width(0.0).opacity(0.0));
         let mut entrance = Sequence::starting_at(ms(0)).for_reduced_motion();
-        entrance.then(&mut Motion::at(0.0), 1.0, linear(300));
+        // A fade before it still takes 100 ms: with a schedule, the card
+        // would wait for it.
+        let mut title = LookMotion::at(Look::new().opacity(0.0));
+        let before = entrance.then(
+            &mut title,
+            Look::new().opacity(1.0),
+            Transitions::new().all(linear(100)),
+        );
+        assert_eq!(before.to_string(), "0 ms to 100 ms");
         let step = entrance.then(
             &mut card,
             Look::new().width(100.0).opacity(1.0),

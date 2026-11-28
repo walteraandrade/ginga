@@ -201,7 +201,8 @@ impl Sequence {
     /// is then at its target at once. A [`LookMotion`] step keeps its fades,
     /// as [`Transitions::for_reduced_motion`] does: its opacity and colors
     /// keep their transitions, its other values are at their target at once.
-    /// A step ends, and the sequence settles, when its last fade does.
+    /// A step ends when its last fade or its last delay does, whichever is
+    /// later, and the sequence settles when its last step ends.
     ///
     /// ```
     /// use std::time::Duration;

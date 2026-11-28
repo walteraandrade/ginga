@@ -6,8 +6,8 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use ginga_gpui::{CoverExt, Easing, Presence, Transition, Tween};
 use gpui::{
     Context, Entity, FocusHandle, InteractiveElement, IntoElement, Modifiers, ParentElement,
-    Render, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window, div,
-    point, px,
+    Render, StatefulInteractiveElement, Styled, Subscription, TestAppContext, VisualTestContext,
+    Window, div, point, px,
 };
 
 fn ms(millis: u64) -> Duration {
@@ -38,6 +38,12 @@ struct Page {
     clicks: Rc<Cell<u32>>,
     button: FocusHandle,
     outside: FocusHandle,
+    /// Covers a 10 px strip below the panel too, from the same frame.
+    backdrop: bool,
+    /// Another presence that covers the outside button.
+    other: Option<Presence<()>>,
+    /// Moves the focus to the outside button when it is lost.
+    restore: Option<Subscription>,
 }
 
 impl Render for Page {
@@ -55,11 +61,20 @@ impl Render for Page {
                 Place::Full => panel.size_full(),
             };
             page = page.child(shown.cover(panel));
+            if self.backdrop {
+                page = page.child(shown.cover(div().id("backdrop").size(px(10.))));
+            }
         }
-        div()
-            .size_full()
-            .child(page)
-            .child(div().id("outside").size(px(10.)).track_focus(&self.outside))
+        let outside = div().id("outside").size(px(10.)).track_focus(&self.outside);
+        let outside = match self
+            .other
+            .as_mut()
+            .and_then(|other| other.frame(window, cx))
+        {
+            Some(shown) => shown.cover(outside).into_any_element(),
+            None => outside.into_any_element(),
+        };
+        div().size_full().child(page).child(outside)
     }
 }
 
@@ -82,6 +97,9 @@ fn open(cx: &mut TestAppContext, place: Place) -> Opened<'_> {
             clicks,
             button,
             outside,
+            backdrop: false,
+            other: None,
+            restore: None,
         }
     });
     cx.run_until_parked();
@@ -102,6 +120,16 @@ impl Opened<'_> {
             .simulate_click(point(px(30.), px(30.)), Modifiers::none());
         self.cx.run_until_parked();
         self.clicks.get() > before
+    }
+
+    fn page(&mut self, f: impl FnOnce(&mut Page, &mut Window, &mut Context<Page>)) {
+        self.cx.update(|window, cx| {
+            self.page.update(cx, |page, cx| {
+                f(page, window, cx);
+                cx.notify();
+            });
+        });
+        self.cx.run_until_parked();
     }
 
     fn change(&mut self, f: impl FnOnce(&mut Presence<()>, &mut Context<Page>)) {
@@ -200,4 +228,45 @@ fn a_click_on_the_panel_at_rest_does_not_take_the_focus(cx: &mut TestAppContext)
         page.is_focused(&outside),
         "the cover's mark is not a place to focus"
     );
+}
+
+#[gpui::test]
+fn the_focus_leaves_the_panel_when_one_frame_covers_two_elements(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    page.page(|page, _, _| page.backdrop = true);
+    let button = page.button.clone();
+    page.focus(&button);
+    page.change(|panel, cx| panel.hide(Transition::Instant, cx));
+    assert!(
+        !page.is_focused(&button),
+        "each cover has a mark of its own"
+    );
+}
+
+#[gpui::test]
+fn a_clone_of_the_presence_keeps_its_own_focus(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    page.page(|page, _, _| page.other = Some(page.panel.clone()));
+    let outside = page.outside.clone();
+    page.focus(&outside);
+    page.change(|panel, cx| panel.hide(Transition::Instant, cx));
+    assert!(
+        page.is_focused(&outside),
+        "the clone covers it, and is still drawn"
+    );
+}
+
+#[gpui::test]
+fn a_focus_moved_when_it_is_lost_stays_moved(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    page.page(|page, window, cx| {
+        let outside = page.outside.clone();
+        page.restore = Some(cx.on_focus_lost(window, move |_, window, cx| {
+            outside.focus(window, cx);
+        }));
+    });
+    let (button, outside) = (page.button.clone(), page.outside.clone());
+    page.focus(&button);
+    page.change(|panel, cx| panel.hide(Transition::Instant, cx));
+    assert!(page.is_focused(&outside));
 }

@@ -43,6 +43,8 @@ struct Stage {
     hidden: bool,
     /// Renders again when content is gone, as a view that changes then does.
     renders_on_gone: bool,
+    /// Moves the focus to `outside` when it is lost.
+    restore: Option<gpui::Subscription>,
 }
 
 /// What a stage's ways in and out do.
@@ -180,6 +182,7 @@ fn open_with<'a>(
             renders,
             hidden: false,
             renders_on_gone: false,
+            restore: None,
         }
     });
     cx.run_until_parked();
@@ -638,6 +641,36 @@ fn a_focus_outside_stays_when_an_instant_way_out_hides_the_content(cx: &mut Test
     let mut stage = open_with(cx, Some("field"), Swap::Sync, Ways::Instant, Duration::ZERO);
     let outside = stage.outside.clone();
     stage.focus(&outside);
+    stage.want(None);
+    assert!(stage.is_focused(&outside));
+}
+
+#[gpui::test]
+fn an_instant_swap_keeps_a_focus_that_the_new_content_holds(cx: &mut TestAppContext) {
+    let mut stage = open_with(cx, Some("old"), Swap::Sync, Ways::Instant, Duration::ZERO);
+    let focus = stage.focus.clone();
+    stage.focus(&focus);
+    stage.want(Some("new"));
+    assert_eq!(stage.gone(), ["old"]);
+    assert!(
+        stage.is_focused(&focus),
+        "the new content draws the focused handle"
+    );
+}
+
+#[gpui::test]
+fn a_focus_moved_when_it_is_lost_stays_moved_after_an_instant_way_out(cx: &mut TestAppContext) {
+    let mut stage = open_with(cx, Some("field"), Swap::Sync, Ways::Instant, Duration::ZERO);
+    let (focus, outside) = (stage.focus.clone(), stage.outside.clone());
+    stage.cx.update(|window, cx| {
+        stage.view.update(cx, |stage, cx| {
+            let outside = outside.clone();
+            stage.restore = Some(cx.on_focus_lost(window, move |_, window, cx| {
+                outside.focus(window, cx);
+            }));
+        });
+    });
+    stage.focus(&focus);
     stage.want(None);
     assert!(stage.is_focused(&outside));
 }

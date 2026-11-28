@@ -1,6 +1,6 @@
 # A step is anything retargeted
 
-**Chosen.** A `Sequence` step is anything that is `Retarget`: `Motion<T>` with a `Transition`, or `LookMotion` with `Transitions`. The trait is sealed, and it has two items. `retarget(target, transition, delay, still, now)` returns when the step starts; `settles_at` says when it ends. Under reduced motion (`Sequence::without_motion`, which the adapter's `sequence(now, cx)` gives), a sequence drops its schedule as well as its motion. Issue #84, PR #93.
+**Chosen.** A `Sequence` step is anything that is `Retarget`: `Motion<T>` with a `Transition`, or `LookMotion` with `Transitions`. The trait is sealed, and it has two items. `retarget(target, transition, delay, reduced, now)` returns when the step starts; `settles_at` says when it ends. Under reduced motion (`Sequence::for_reduced_motion`, which the adapter's `sequence(now, cx)` gives), a sequence drops its schedule as well as its movement; a look step keeps its fades (#99). Issue #84, PR #93.
 
 **Options.**
 

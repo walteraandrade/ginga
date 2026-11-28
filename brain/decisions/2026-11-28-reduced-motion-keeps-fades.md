@@ -15,7 +15,7 @@
 - An opacity of 1 is where content is when it is there, so a way that names only that is no fade: it moves, and goes at once. Otherwise it would sit still, covered, for the whole way.
 - Content that turns around on its way out comes back from its leaving look, so that look says whether the way back fades.
 - Which values of a look are fades is marked in the `values!` table, so a new value has to say.
-- A `Sequence` under reduced motion still drops every motion of its steps, a look's fades included (`Sequence::without_motion`). Keeping a look step's fades there is a follow-up, #99.
+- A `Sequence` under reduced motion (`Sequence::for_reduced_motion`, which the adapter's `sequence(now, cx)` gives) drops its schedule, and its look steps keep their fades as a declared look does; a `Motion` step is at its target at once after its delay. It settles when the last fade ends. It was `Sequence::without_motion`, which dropped the fades too, before it was released (#99).
 - `settles_at` of a look under reduced motion is when its last fade ends, not when its last delay ends.
-- A variant's schedule, a sequence's schedule and a shared element's trip are still dropped whole.
+- A variant's schedule, a sequence's schedule and a shared element's trip are still dropped whole; a dropped schedule does not drop a look's fades.
 - A view that wants a bare motion to fade under reduced motion passes it the transition itself instead of `unless_reduced`.

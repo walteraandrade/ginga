@@ -47,7 +47,9 @@ impl Compose {
         self.progress
             .set_target(to, unless_reduced(Spring::BOUNCY, cx), now);
         // The lines to copy: three steps, the third a look starting 120 ms
-        // before the second ends. Under reduced motion each is there at once.
+        // before the second ends. Under reduced motion there is no schedule:
+        // the title and the body are there at once, and the button fades in
+        // its place.
         let fade = Tween::new(Duration::from_millis(300), Easing::Out);
         let [title, body] = &mut self.steps;
         let mut entrance = sequence(now, cx);

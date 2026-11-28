@@ -2,8 +2,10 @@
 //! the keyboard focus leaves it.
 
 use ginga::{Phase, Shown};
+
+use crate::Drawn;
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
+    AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Styled, Window, div,
 };
 
@@ -18,8 +20,11 @@ pub trait CoverExt {
     /// `absolute` one keeps its place.
     ///
     /// A way out that takes no time, such as an undelayed one under reduced
-    /// motion, is over before a frame draws it leaving, so there is nothing
-    /// to cover: take the focus away where you hide it.
+    /// motion, is over before a frame draws it leaving. Covered from a
+    /// [`Drawn`], what [`Presence::frame`](crate::Presence::frame) returns,
+    /// the focus is taken away all the same, on the first frame without it.
+    /// From another [`Shown`], such as one a list hands out, there is
+    /// nothing to cover then: take the focus away where you hide it.
     ///
     /// ```ignore
     /// if let Some(shown) = self.panel.frame(window, cx) {
@@ -35,6 +40,17 @@ impl<T> CoverExt for Shown<'_, T> {
         Covered {
             element: Some(element),
             leaving: self.phase == Phase::Exiting,
+            presence: None,
+        }
+    }
+}
+
+impl<T> CoverExt for Drawn<'_, T> {
+    fn cover<E: Coverable>(&self, element: E) -> Covered<E> {
+        Covered {
+            element: Some(element),
+            leaving: self.phase == Phase::Exiting,
+            presence: Some(self.focus.clone()),
         }
     }
 }
@@ -49,6 +65,9 @@ impl<E: IntoElement + ParentElement + Styled + InteractiveElement + 'static> Cov
 pub struct Covered<E> {
     element: Option<E>,
     leaving: bool,
+    /// The presence's own handle, set on what is covered so the presence can
+    /// tell, on the frame after, whether the focus was inside.
+    presence: Option<FocusHandle>,
 }
 
 /// The element's own style, so a covered element can still be styled, such
@@ -123,6 +142,11 @@ impl<E: Coverable> Element for Covered<E> {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Without `track_focus`, so a click on the content does not focus
+        // it: the handle only marks what lies inside.
+        if let Some(presence) = &self.presence {
+            window.set_focus_handle(presence, cx);
+        }
         element.prepaint(window, cx);
     }
 

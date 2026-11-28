@@ -3,7 +3,7 @@
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use ginga_gpui::{CoverExt, Easing, Presence, Tween};
+use ginga_gpui::{CoverExt, Easing, Presence, Transition, Tween};
 use gpui::{
     Context, Entity, FocusHandle, InteractiveElement, IntoElement, Modifiers, ParentElement,
     Render, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window, div,
@@ -157,4 +157,47 @@ fn a_focus_outside_the_panel_stays_while_it_leaves(cx: &mut TestAppContext) {
     page.cx.executor().advance_clock(ms(50));
     page.cx.run_until_parked();
     assert!(page.is_focused(&outside));
+}
+
+#[gpui::test]
+fn the_focus_leaves_the_panel_when_an_instant_way_out_hides_it(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    let button = page.button.clone();
+    page.focus(&button);
+    page.change(|panel, cx| panel.hide(Transition::Instant, cx));
+    assert!(
+        !page.is_focused(&button),
+        "no frame draws it leaving, and the focus goes"
+    );
+}
+
+#[gpui::test]
+fn under_reduced_motion_the_focus_leaves_the_panel_hidden_at_once(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    page.cx.update(|_, cx| cx.set_reduce_motion(true));
+    let button = page.button.clone();
+    page.focus(&button);
+    page.change(|panel, cx| panel.hide(fade(), cx));
+    assert!(!page.is_focused(&button));
+}
+
+#[gpui::test]
+fn a_focus_outside_the_panel_stays_when_an_instant_way_out_hides_it(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    let outside = page.outside.clone();
+    page.focus(&outside);
+    page.change(|panel, cx| panel.hide(Transition::Instant, cx));
+    assert!(page.is_focused(&outside));
+}
+
+#[gpui::test]
+fn a_click_on_the_panel_at_rest_does_not_take_the_focus(cx: &mut TestAppContext) {
+    let mut page = open(cx, Place::Flow);
+    let outside = page.outside.clone();
+    page.focus(&outside);
+    assert!(page.clicked());
+    assert!(
+        page.is_focused(&outside),
+        "the cover's mark is not a place to focus"
+    );
 }

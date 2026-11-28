@@ -33,6 +33,8 @@ struct Stage {
     drawn: Drawn,
     clicks: Rc<Cell<u32>>,
     focus: FocusHandle,
+    /// A 10 px square beside the stage, outside it, that tracks a focus handle.
+    outside: FocusHandle,
     /// The contents found gone, in the order they went.
     gone: Gone,
     /// How many times the view rendered.
@@ -120,6 +122,7 @@ impl Render for Stage {
             .size_full()
             .pt(px(100.))
             .children((!self.hidden).then_some(shown))
+            .child(div().id("outside").size(px(10.)).track_focus(&self.outside))
     }
 }
 
@@ -130,6 +133,7 @@ struct Opened<'a> {
     drawn: Drawn,
     clicks: Rc<Cell<u32>>,
     focus: FocusHandle,
+    outside: FocusHandle,
     gone: Gone,
     renders: Rc<Cell<u32>>,
 }
@@ -152,13 +156,14 @@ fn open_with<'a>(
         Gone::default(),
         Rc::new(Cell::new(0)),
     );
-    let focus = cx.update(|cx| cx.focus_handle());
+    let (focus, outside) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
     let (view, cx) = cx.add_window_view({
-        let (wanted, drawn, clicks, focus, gone, renders) = (
+        let (wanted, drawn, clicks, focus, outside, gone, renders) = (
             wanted.clone(),
             drawn.clone(),
             clicks.clone(),
             focus.clone(),
+            outside.clone(),
             gone.clone(),
             renders.clone(),
         );
@@ -170,6 +175,7 @@ fn open_with<'a>(
             drawn,
             clicks,
             focus,
+            outside,
             gone,
             renders,
             hidden: false,
@@ -184,6 +190,7 @@ fn open_with<'a>(
         drawn,
         clicks,
         focus,
+        outside,
         gone,
         renders,
     }
@@ -587,4 +594,50 @@ fn under_reduced_motion_content_turning_around_fades_back_when_its_way_out_fades
         stage.cx.update(Window::simulate_next_frame) > 0,
         "it fades back from where its fade out was, not at once"
     );
+}
+
+impl Opened<'_> {
+    fn is_focused(&mut self, handle: &FocusHandle) -> bool {
+        let handle = handle.clone();
+        self.cx.update(|window, _| handle.is_focused(window))
+    }
+
+    fn focus(&mut self, handle: &FocusHandle) {
+        let handle = handle.clone();
+        self.cx.update(|window, cx| window.focus(&handle, cx));
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn content_that_has_the_focus_loses_it_when_an_instant_way_out_hides_it(cx: &mut TestAppContext) {
+    let mut stage = open_with(cx, Some("field"), Swap::Sync, Ways::Instant, Duration::ZERO);
+    let focus = stage.focus.clone();
+    stage.focus(&focus);
+    assert!(stage.is_focused(&focus));
+    stage.want(None);
+    assert_eq!(stage.last(), [], "no frame draws it leaving");
+    assert!(!stage.is_focused(&focus), "and the focus left with it");
+}
+
+#[gpui::test]
+fn under_reduced_motion_content_that_has_the_focus_loses_it_when_hidden_at_once(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut stage = open(cx, Some("field"), Swap::Sync);
+    let focus = stage.focus.clone();
+    stage.focus(&focus);
+    stage.want(None);
+    assert_eq!(stage.last(), []);
+    assert!(!stage.is_focused(&focus));
+}
+
+#[gpui::test]
+fn a_focus_outside_stays_when_an_instant_way_out_hides_the_content(cx: &mut TestAppContext) {
+    let mut stage = open_with(cx, Some("field"), Swap::Sync, Ways::Instant, Duration::ZERO);
+    let outside = stage.outside.clone();
+    stage.focus(&outside);
+    stage.want(None);
+    assert!(stage.is_focused(&outside));
 }

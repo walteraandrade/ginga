@@ -53,6 +53,7 @@ where
         leave_to: None,
         swap: Swap::Sync,
         on_gone: None,
+        mark: None,
     }
 }
 
@@ -69,6 +70,8 @@ pub struct Present<T> {
     leave_to: Option<Look>,
     swap: Swap,
     on_gone: Option<OnGone<T>>,
+    /// This frame's [`Kept::mark`], set on the element as it is prepainted.
+    mark: Option<FocusHandle>,
 }
 
 impl<T: PartialEq + 'static> Present<T> {
@@ -265,6 +268,9 @@ struct Kept<T> {
     /// A focus handle for each content on its way out, to tell whether the
     /// focus is inside it.
     focus: Vec<(u64, FocusHandle)>,
+    /// Marks the element, around every content, without taking a click: on
+    /// the frame after content is gone, it says whether the focus was in it.
+    mark: FocusHandle,
 }
 
 impl<T: PartialEq> Kept<T> {
@@ -332,6 +338,7 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                 next: 0,
                 came_back: None,
                 focus: Vec::new(),
+                mark: cx.focus_handle(),
             });
             kept.slot.set_swap(self.swap);
             let now = kept.clock.now(cx);
@@ -401,6 +408,19 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                 .children(here)
                 .into_any_element();
             gone.extend(core::iter::from_fn(|| kept.slot.take_gone()));
+            // Content gone with the focus inside it, as with a way out that
+            // takes no time, which no frame draws leaving: the last frame's
+            // focus tree says it was in the element. If, once this frame is
+            // drawn, it is not, it was in what went.
+            if !gone.is_empty() && kept.mark.contains_focused(window, cx) {
+                let (lost, mark) = (window.focused(cx), kept.mark.clone());
+                window.defer(cx, move |window, cx| {
+                    if window.focused(cx) == lost && !mark.contains_focused(window, cx) {
+                        window.blur(cx);
+                    }
+                });
+            }
+            self.mark = Some(kept.mark.clone());
             ((element, gone), kept)
         });
         let layout = element.request_layout(window, cx);
@@ -425,6 +445,10 @@ impl<T: PartialEq + 'static> Element for Present<T> {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Without `track_focus`, so a click inside does not focus it.
+        if let Some(mark) = &self.mark {
+            window.set_focus_handle(mark, cx);
+        }
         element.prepaint(window, cx);
     }
 

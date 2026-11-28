@@ -59,8 +59,8 @@ mod present;
 mod shared;
 mod variant;
 use gpui::{
-    AnyElement, App, Bounds, Context, Hsla, IntoElement, Pixels, Point, Render, Rgba, Size, Window,
-    point, px, size,
+    AnyElement, App, Bounds, Context, FocusHandle, Hsla, IntoElement, Pixels, Point, Render, Rgba,
+    Size, Window, point, px, size,
 };
 
 /// A GPUI value that ginga can move.
@@ -356,8 +356,13 @@ impl<T: Animate> Motion<T> {
 /// after the transition's delay (see [`unless_reduced`]).
 #[derive(Debug, Clone)]
 pub struct Presence<T> {
-    presence: ginga::Presence<T>,
+    engine: ginga::Presence<T>,
     clock: Clock,
+    /// Lies over what [`Drawn::cover`] covers, to tell whether the focus is
+    /// inside it. Made on the first frame.
+    focus: Option<FocusHandle>,
+    /// The last frame drew the content.
+    drawn: bool,
 }
 
 impl<T> Default for Presence<T> {
@@ -371,8 +376,10 @@ impl<T> Presence<T> {
     #[must_use]
     pub fn absent() -> Self {
         Self {
-            presence: ginga::Presence::absent(),
+            engine: ginga::Presence::absent(),
             clock: Clock::default(),
+            focus: None,
+            drawn: false,
         }
     }
 
@@ -380,8 +387,10 @@ impl<T> Presence<T> {
     #[must_use]
     pub fn present(content: T) -> Self {
         Self {
-            presence: ginga::Presence::present(content),
+            engine: ginga::Presence::present(content),
             clock: Clock::default(),
+            focus: None,
+            drawn: false,
         }
     }
 
@@ -395,8 +404,10 @@ impl<T> Presence<T> {
         let mut clock = Clock::default();
         let now = clock.now(cx);
         Self {
-            presence: ginga::Presence::leaving(content, unless_reduced(exit, cx), now),
+            engine: ginga::Presence::leaving(content, unless_reduced(exit, cx), now),
             clock,
+            focus: None,
+            drawn: false,
         }
     }
 
@@ -404,14 +415,14 @@ impl<T> Presence<T> {
     /// was already shown only changes content.
     pub fn show(&mut self, content: T, enter: impl Into<Transition>, cx: &App) {
         let now = self.clock.now(cx);
-        self.presence.show(content, unless_reduced(enter, cx), now);
+        self.engine.show(content, unless_reduced(enter, cx), now);
     }
 
     /// Starts the way out with `exit`. The content stays, to be drawn, until
     /// the way out is over.
     pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App) {
         let now = self.clock.now(cx);
-        self.presence.hide(unless_reduced(exit, cx), now);
+        self.engine.hide(unless_reduced(exit, cx), now);
     }
 
     /// What to draw this frame, or `None` when nothing is here.
@@ -419,12 +430,32 @@ impl<T> Presence<T> {
     /// Call it while rendering the view that owns the presence. While the
     /// content is arriving or leaving it asks GPUI to render that view again
     /// on the next frame.
-    pub fn frame(&mut self, window: &Window, cx: &App) -> Option<Shown<'_, T>> {
+    ///
+    /// Content drawn through [`Drawn::cover`] keeps the focus from staying
+    /// on it once it is gone: when a way out takes no time, such as
+    /// `hide(Transition::Instant, cx)` or an undelayed way out under reduced
+    /// motion, no frame draws it leaving, and the first frame without it
+    /// takes the focus away if it was inside.
+    pub fn frame(&mut self, window: &mut Window, cx: &mut App) -> Option<Drawn<'_, T>> {
         let now = self.clock.now(cx);
-        if self.presence.frame(now).is_some_and(|shown| shown.moving()) {
+        if self.engine.frame(now).is_some_and(|shown| shown.moving()) {
             window.request_animation_frame();
         }
-        self.presence.sample(now)
+        let here = self.engine.sample(now).is_some();
+        let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        // Gone since the last frame: the frame before this one was the last
+        // to draw it, so its focus tree says whether the focus is inside.
+        if self.drawn && !here && focus.contains_focused(window, cx) {
+            let lost = window.focused(cx);
+            // Unless something else took the focus in the meantime.
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx) == lost {
+                    window.blur(cx);
+                }
+            });
+        }
+        self.drawn = here;
+        self.engine.sample(now).map(|shown| Drawn { shown, focus })
     }
 
     /// What [`frame`](Self::frame) would hand back now, read from `&self`
@@ -434,21 +465,38 @@ impl<T> Presence<T> {
     /// render can disagree with the first.
     #[must_use]
     pub fn sample(&self, cx: &App) -> Option<Shown<'_, T>> {
-        self.presence.sample(self.clock.peek(cx))
+        self.engine.sample(self.clock.peek(cx))
     }
 
     /// The content should be on screen: it was shown and not hidden since.
     /// The same as `wanted().is_some()`.
     #[must_use]
     pub fn is_wanted(&self) -> bool {
-        self.presence.is_wanted()
+        self.engine.is_wanted()
     }
 
     /// The content that should be on screen, for an event handler that asks
     /// what is open: `None` from the moment of `hide`, while it still leaves.
     #[must_use]
     pub fn wanted(&self) -> Option<&T> {
-        self.presence.wanted()
+        self.engine.wanted()
+    }
+}
+
+/// What a [`Presence`] draws this frame: its [`Shown`], read through it as
+/// `drawn.content`, `drawn.phase` and `drawn.progress`, and what
+/// [`cover`](Self::cover) needs to take the focus away once it is gone.
+#[derive(Debug, Clone)]
+pub struct Drawn<'a, T> {
+    shown: Shown<'a, T>,
+    pub(crate) focus: FocusHandle,
+}
+
+impl<'a, T> core::ops::Deref for Drawn<'a, T> {
+    type Target = Shown<'a, T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.shown
     }
 }
 

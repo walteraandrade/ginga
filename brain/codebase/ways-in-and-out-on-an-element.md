@@ -24,6 +24,15 @@ How `ginga_gpui::present` draws a thing until its way out is over, and the traps
 
 `cover` (`Covered`) does the same for what a `Presence` draws, without element state: it makes a focus handle each frame while the content leaves, and checks it in `window.defer`, which runs after `Window::draw` swaps in the frame it just built, so the check reads this frame's focus tree with no frame of lag. It decorates the element instead of wrapping it, so the layout is the same in every phase (a wrapper gave an `absolute` element a cover of zero height).
 
+## A way out that takes no time
+
+`Transition::Instant`, or an undelayed way out under reduced motion, is over before any frame draws the content leaving, so neither cover nor `present` ever tracks a handle on it as `Exiting` (#75). GPUI keeps `window.focus` on a handle that is no longer drawn: it fires its focus-lost listeners, but `is_focused` stays true and the focus comes back if the content does. The fix marks what is drawn with a focus handle set by `window.set_focus_handle` in the element's own `prepaint`, which adds a focusable node to the dispatch tree without `track_focus`'s mouse-down listener, so a click on plain content does not focus the mark.
+
+- While a view renders, `window.rendered_frame` is still the last frame, so `mark.contains_focused` there says whether the focus was inside what was drawn then.
+- `ginga_gpui::Presence` owns its mark and hands it to `cover` through `Drawn`, since a cover keeps no state and is not drawn on the frame its content is gone. `frame` takes `&mut Window` and `&mut App` to defer the blur. A `Shown` from anything else (a list) has no mark.
+- `present` sets its mark on its own element, around every content. When something is gone this frame and the mark held the focus last frame, it defers a check: if the focus has not moved and the mark no longer holds it, it was in what went, and the window is blurred.
+- The deferred blur runs only if the focus is still the one that was lost, so an `on_gone` or another listener that moved it keeps it moved.
+
 Related: [[codebase/a-look-on-an-element]], [[glossary]] (slot, swap, mix, arriving look).
 
 **Gone.** The engine says what is gone: `Slot` keeps each content it lets go after it was seen (`gone`, the last three, as many as one `show` or `frame` can let go), and `take_gone` hands them back once each. `Present` takes them after `show` and again after `frame`, so none is dropped, and passes each to `on_gone` with the content: the issue asked for it, and a swap through several contents leaves the view no other way to tell which went. Unseen content is never gone: a wait replaced or hidden drops it, and a turn-around while one waits drops the waiting one instead of sending it out. A first version diffed the numbers drawn on two frames in the adapter; the roundtable moved it to the engine, where it is tested with exact times. The callback is deferred with `window.defer` after the element's own `request_layout`: before, a `cx.notify()` made while the frame is drawn would be lost, and a nested `present`'s deferred blur would undo a focus `on_gone` moved (#82).

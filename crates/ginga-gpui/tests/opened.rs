@@ -84,7 +84,7 @@ impl Render for Column {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drawn = self.drawn.clone();
         let opened = match &mut self.details {
-            Some(details) => details.frame(window, cx).map(|shown| shown.progress),
+            Some(details) => details.frame(window, cx).map(|shown| shown.progress()),
             None => Some(self.progress),
         };
         let tiles = opened.map(|progress| self.tiles().opened("tiles", progress));

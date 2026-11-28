@@ -56,7 +56,7 @@ pub trait LookExt: Styled + IntoElement + 'static {
     /// use gpui::{Styled, div, px};
     ///
     /// // In a render, with `shown` from a presence's `frame`:
-    /// // div().child(label).with_look(from.mix(Look::new(), shown.progress))
+    /// // div().child(label).with_look(from.mix(Look::new(), shown.progress()))
     /// let from = Look::new().offset(0., 24.).opacity(0.);
     /// let halfway = div().w(px(80.)).with_look(from.mix(Look::new(), 0.5));
     /// # let _ = halfway;

@@ -46,10 +46,10 @@ impl Render for Toast {
         // is; `with_look` draws it with the look mixed that far.
         if let Some(shown) = self.presence.frame(window, cx) {
             let from = Look::new().offset(0., 24.).opacity(0.);
-            let label = if shown.phase == Phase::Exiting {
-                format!("{} (leaving)", shown.content)
+            let label = if shown.phase() == Phase::Exiting {
+                format!("{} (leaving)", shown.content())
             } else {
-                format!("{}, click to undo", shown.content)
+                format!("{}, click to undo", shown.content())
             };
             // While it leaves, the toast takes no clicks and loses the focus.
             page = page.child(
@@ -70,7 +70,7 @@ impl Render for Toast {
                             .bg(rgb(0x0030_a46c))
                             .child(label),
                     )
-                    .with_look(from.mix(Look::new(), shown.progress)),
+                    .with_look(from.mix(Look::new(), shown.progress())),
             );
         }
         page.child(div().absolute().bottom(px(0.)).child(format!(

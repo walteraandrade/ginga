@@ -46,7 +46,7 @@ impl Render for Page {
             div()
                 .child(div().h(px(40.)))
                 .child(cached(&self.inside))
-                .opened("answer", shown.progress)
+                .opened("answer", shown.progress())
         });
         div()
             .flex()
@@ -163,7 +163,7 @@ impl Render for Many {
                         answer.into_any_element()
                     } else {
                         answer
-                            .opened(("answer", index), shown.progress)
+                            .opened(("answer", index), shown.progress())
                             .into_any_element()
                     }
                 });

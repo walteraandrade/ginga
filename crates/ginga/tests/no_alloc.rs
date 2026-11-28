@@ -307,7 +307,8 @@ fn reading_derived_values_and_running_a_sequence_allocates_nothing() {
                 side,
                 Spring::SMOOTH,
             );
-            // A look as a step too, and every fourth round with no motion.
+            // A look as a step too, and every fourth round for reduced motion,
+            // which keeps the look's fade.
             let look = Look::new().opacity(side).offset(0.0, 12.0 * (1.0 - side));
             let mut cards = Sequence::starting_at(now);
             if (frame / 120).is_multiple_of(4) {

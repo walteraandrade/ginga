@@ -30,7 +30,7 @@ pub trait CoverExt {
     ///
     /// ```ignore
     /// if let Some(shown) = self.panel.frame(window, cx) {
-    ///     let panel = div().child(*shown.content).opacity(shown.progress);
+    ///     let panel = div().child(*shown.content()).opacity(shown.progress());
     ///     page = page.child(shown.cover(panel));
     /// }
     /// ```
@@ -52,7 +52,7 @@ impl<T> CoverExt for Drawn<'_, T> {
     fn cover<E: Coverable>(&self, element: E) -> Covered<E> {
         Covered {
             element: Some(element),
-            leaving: self.phase == Phase::Exiting,
+            leaving: self.phase() == Phase::Exiting,
             marks: Some(self.marks.clone()),
             mark: None,
         }

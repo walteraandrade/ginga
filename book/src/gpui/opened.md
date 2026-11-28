@@ -4,7 +4,7 @@
 
 ```rust,ignore
 let answer = self.answer.frame(window, cx).map(|shown| {
-    div().p_2().child(*shown.content).opened("answer", shown.progress)
+    div().p_2().child(*shown.content()).opened("answer", shown.progress())
 });
 div().child(question).children(answer)
 ```

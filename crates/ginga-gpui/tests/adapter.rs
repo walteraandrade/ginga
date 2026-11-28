@@ -170,7 +170,7 @@ impl Render for Toaster {
         let shown = self
             .toast
             .frame(window, cx)
-            .map(|shown| (shown.phase, shown.progress));
+            .map(|shown| (shown.phase(), shown.progress()));
         self.drawn.borrow_mut().push(shown);
         div()
     }

@@ -79,8 +79,8 @@ impl Render for Accordion {
                 div()
                     .px(px(12.))
                     .py(px(8.))
-                    .child(*shown.content)
-                    .opened(("answer", index), shown.progress)
+                    .child(*shown.content())
+                    .opened(("answer", index), shown.progress())
             });
             list = list.child(
                 div()

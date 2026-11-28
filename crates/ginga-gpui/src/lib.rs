@@ -351,8 +351,8 @@ impl<T: Animate> Motion<T> {
 ///
 /// // While rendering:
 /// if let Some(shown) = self.toast.frame(window, cx) {
-///     let leaving = shown.phase == Phase::Exiting;
-///     draw(shown.content).opacity(shown.progress)
+///     let leaving = shown.phase() == Phase::Exiting;
+///     draw(shown.content()).opacity(shown.progress())
 /// }
 /// ```
 ///
@@ -560,13 +560,12 @@ impl<T> Presence<T> {
     }
 }
 
-/// What a [`Presence`] draws this frame: its [`Shown`], read through it as
-/// `drawn.content`, `drawn.phase` and `drawn.progress`, and what
+/// What a [`Presence`] draws this frame: what a [`Shown`] says, read as
+/// `drawn.content()`, `drawn.phase()` and `drawn.progress()`, and what
 /// [`cover`](CoverExt::cover) needs to take the focus away once it is gone.
 ///
-/// Cover from the `Drawn` itself. `*drawn`, or a `&Shown` taken from it, is
-/// the plain [`Shown`], whose cover has no mark: content it covers keeps
-/// the focus when a way out takes no time.
+/// It gives no [`Shown`] out, so a cover always has its mark: content it
+/// covers loses the focus when a way out takes no time.
 pub struct Drawn<'a, T> {
     shown: Shown<'a, T>,
     pub(crate) marks: Rc<RefCell<Marks>>,
@@ -590,11 +589,30 @@ impl<T> core::fmt::Debug for Drawn<'_, T> {
     }
 }
 
-impl<'a, T> core::ops::Deref for Drawn<'a, T> {
-    type Target = Shown<'a, T>;
+impl<'a, T> Drawn<'a, T> {
+    /// What to draw. While it leaves, this is what it was when it was hidden.
+    #[must_use]
+    pub fn content(&self) -> &'a T {
+        self.shown.content
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.shown
+    /// Where it is in its life.
+    #[must_use]
+    pub fn phase(&self) -> Phase {
+        self.shown.phase
+    }
+
+    /// How much of it is here: `0.0` gone, `1.0` fully here. A spring with
+    /// bounce passes both ends a little.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        self.shown.progress
+    }
+
+    /// It is still arriving or leaving: draw another frame.
+    #[must_use]
+    pub fn moving(&self) -> bool {
+        self.shown.moving()
     }
 }
 

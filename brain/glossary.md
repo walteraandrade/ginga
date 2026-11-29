@@ -184,6 +184,8 @@ Types are in `code`. Unless it says otherwise, a type is in the engine, `ginga`;
 
 ## Docs
 
+**Anchor.** A named part of a source file, between `// ANCHOR: name` and `// ANCHOR_END: name`, that a page of the book includes with `{{#include file:name}}`: how a GPUI example on a page comes from a file the adapter's tests compile. mdBook leaves the marking lines out.
+
 **Book.** The docs site: the pages in `book/`, built with mdBook and published by `.github/workflows/book.yml` at https://walteraandrade.github.io/ginga/. It shows the whole API, page by page, and its engine examples run as tests. *Not the README*, which says what ginga is in one screen and links to the book ([the decision](decisions/2026-11-28-a-book-for-the-docs.md)).
 
 **Root item.** An item at the root of a crate, `ginga::Motion` or `ginga_gpui::LookExt`: what `lib.rs` declares `pub` or re-exports with `pub use`. *Not a call*: a type's methods hang under it.

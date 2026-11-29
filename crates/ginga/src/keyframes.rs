@@ -350,17 +350,21 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         if at >= self.round_length() {
             return self.stops[N - 1].stop.value;
         }
-        // The first stop at or after `at`; the one before it is where the
-        // segment starts.
-        let to = self
-            .stops
-            .iter()
-            .position(|each| each.stop.at >= at)
-            .unwrap_or(N - 1);
-        if to == 0 {
+        // At zero the value is on the first stop. Past it, the segment ends
+        // on the first stop at or after `at`. The stops are walked in pairs,
+        // so no index is multiplied by a stop's size.
+        if at.is_zero() {
             return self.stops[0].stop.value;
         }
-        let (from, to) = (&self.stops[to - 1], &self.stops[to]);
+        let Some([from, to]) = self
+            .stops
+            .windows(2)
+            .find(|pair| pair[1].stop.at >= at)
+            .map(|pair| [&pair[0], &pair[1]])
+        else {
+            // Not reached: `at` is before the last stop.
+            return self.stops[N - 1].stop.value;
+        };
         let length = to.stop.at.saturating_sub(from.stop.at).as_secs_f32();
         let progress = if length > 0.0 {
             at.saturating_sub(from.stop.at).as_secs_f32() / length

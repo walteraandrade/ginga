@@ -376,17 +376,22 @@ def included(page, target):
         return text.rstrip("\n")
     if not re.fullmatch(r"[\w-]+", anchor):
         sys.exit(f"{page}: {{{{#include {target}}}}} is not a file or a file and an anchor")
-    lines, inside = [], None
+    lines, opened, closed = [], False, False
     for line in text.splitlines():
         mark = ANCHOR_LINE.search(line)
         if mark and mark.group(1) == anchor:
-            inside = "ANCHOR_END" not in line
-            if not inside:
-                break
-        elif inside and not mark:
+            if "ANCHOR_END" not in line:
+                opened = True
+                continue
+            # An end met before its start is no anchor: mdBook would include nothing.
+            closed = opened
+            break
+        if opened and not mark:
             lines.append(line)
-    if inside is not False:
+    if not closed:
         sys.exit(f"{page}: {file} has no `ANCHOR: {anchor}` closed by `ANCHOR_END: {anchor}`")
+    if not any(line.strip() for line in lines):
+        sys.exit(f"{page}: `ANCHOR: {anchor}` in {file} holds no lines")
     return "\n".join(lines)
 
 

@@ -124,13 +124,18 @@ impl<T: Animatable> Motion<T> {
     /// `target` differs from the last one, and then it starts from the value
     /// and the speed the motion has at `now`. `transition` is used for that
     /// change of course and ignored otherwise.
+    ///
+    /// A target with a channel that is not finite, such as `f32::NAN`, is
+    /// ignored, as by [`set_target`](Self::set_target): the motion keeps its
+    /// course, and a settled one stays settled.
     pub fn toward(
         &mut self,
         target: T,
         transition: impl Into<Transition>,
         now: Duration,
     ) -> Sample<T> {
-        if target.to_channels() != self.target {
+        let channels = target.to_channels();
+        if is_finite(&channels) && channels != self.target {
             self.set_target(target, transition, now);
         }
         self.sample(now)
@@ -140,7 +145,13 @@ impl<T: Animatable> Motion<T> {
     ///
     /// A transition with a [delay](Transition::delay) holds the value still
     /// where it is until the delay is over, then moves from rest.
+    ///
+    /// A target with a channel that is not finite, such as `f32::NAN`, is
+    /// ignored: there is no value that far, so the motion keeps its course.
     pub fn set_target(&mut self, target: T, transition: impl Into<Transition>, now: Duration) {
+        if !is_finite(&target.to_channels()) {
+            return;
+        }
         let transition = transition.into();
         let delay = transition.start_delay();
         // Only a spring that starts now carries the speed on. A delayed motion
@@ -221,7 +232,9 @@ impl<T: Animatable> Motion<T> {
     /// within `min..=max`: a value that would coast past a limit moves with
     /// the coast's spring to that limit instead, keeping its speed, so it
     /// passes the limit a little and comes back. `min` and `max` may be given
-    /// in either order on each channel.
+    /// in either order on each channel. A limit that is not finite is no
+    /// limit: a channel of `min` that is not finite leaves no lower limit,
+    /// and one of `max` no upper limit.
     ///
     /// The value moves as one: when any channel would pass a limit, every
     /// channel moves with the spring, to where it would have come to rest.
@@ -237,7 +250,17 @@ impl<T: Animatable> Motion<T> {
             .zip(min.to_channels().as_ref())
             .zip(max.to_channels().as_ref())
         {
-            let inside = place.clamp(one.min(*other), one.max(*other));
+            let one = if one.is_finite() {
+                *one
+            } else {
+                f32::NEG_INFINITY
+            };
+            let other = if other.is_finite() {
+                *other
+            } else {
+                f32::INFINITY
+            };
+            let inside = place.clamp(one.min(other), one.max(other));
             past |= inside != *place;
             *place = inside;
         }
@@ -251,7 +274,8 @@ impl<T: Animatable> Motion<T> {
 
     /// As [`coast`](Self::coast), but it comes to rest on whichever of
     /// `points` is nearest to where it would coast to, moving there with the
-    /// coast's spring and keeping its speed. With no points it coasts.
+    /// coast's spring and keeping its speed. A point with a channel that is
+    /// not finite is skipped; with no other points it coasts.
     pub fn coast_to_nearest(&mut self, velocity: T, coast: Coast, points: &[T], now: Duration) {
         let velocity = T::from_channels(finite(velocity.to_channels()));
         let from = T::from_channels(self.state(now, Read::Value).value);
@@ -267,6 +291,7 @@ impl<T: Animatable> Motion<T> {
         };
         let nearest = points
             .iter()
+            .filter(|point| is_finite(&point.to_channels()))
             .min_by(|a, b| distance(a).total_cmp(&distance(b)));
         match nearest {
             Some(&point) => self.fling(point, coast.spring, velocity.to_channels(), now),
@@ -522,6 +547,11 @@ impl<T: Animatable> Motion<T> {
             }
         }
     }
+}
+
+/// Every channel is a finite number.
+fn is_finite<C: AsRef<[f32]>>(channels: &C) -> bool {
+    channels.as_ref().iter().all(|channel| channel.is_finite())
 }
 
 /// `channels` with each that is not finite as zero: a speed that is not a
@@ -844,5 +874,71 @@ ms           value
         let mut motion = Motion::at(0.0);
         motion.set_target(100.0, linear(200), ms(1_000));
         assert_eq!(motion.sample(ms(400)).value, 0.0);
+    }
+
+    #[test]
+    fn a_target_that_is_not_a_number_leaves_a_settled_motion_settled() {
+        let mut motion = Motion::at(0.0);
+        let mut ended = crate::SettledOnce::default();
+        motion.set_target(1.0, linear(100), ms(0));
+        assert!(ended.check(motion.settles_at(), ms(100)));
+        for frame in 1..=20 {
+            let now = ms(100 + 16 * frame);
+            let sample = motion.toward(f32::NAN, linear(100), now);
+            assert_eq!(
+                sample,
+                Sample {
+                    value: 1.0,
+                    settled: true
+                }
+            );
+            assert_eq!(motion.settles_at(), Some(ms(100)));
+            assert!(!ended.check(motion.settles_at(), now));
+        }
+    }
+
+    #[test]
+    fn a_target_that_is_not_finite_keeps_the_course() {
+        for target in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut motion = Motion::at(0.0);
+            motion.set_target(100.0, linear(200), ms(0));
+            motion.set_target(target, Spring::SNAPPY, ms(100));
+            assert_eq!(motion.target(), 100.0);
+            assert_eq!(motion.sample(ms(150)).value, 75.0);
+            assert_eq!(motion.settles_at(), Some(ms(200)));
+        }
+        let mut corner = Motion::at((0.0, 0.0));
+        corner.set_target((10.0, f32::NAN), linear(100), ms(0));
+        assert_eq!(
+            corner.sample(ms(0)),
+            Sample {
+                value: (0.0, 0.0),
+                settled: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_snap_point_that_is_not_finite_is_skipped() {
+        for bad in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut card = Motion::at(0.0);
+            card.coast_to_nearest(1_000.0, Coast::QUICK, &[bad, 300.0], ms(0));
+            assert_eq!(card.target(), 300.0, "with {bad} among the points");
+            card.coast_to_nearest(1_000.0, Coast::QUICK, &[bad], ms(0));
+            assert_eq!(card.target(), 100.0, "with only {bad}: it coasts");
+        }
+    }
+
+    #[test]
+    fn a_limit_that_is_not_finite_is_no_limit() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut card = Motion::at(0.0);
+            card.coast_within(1_000.0, Coast::QUICK, bad, 200.0, ms(0));
+            assert_eq!(card.target(), 100.0, "a lower limit of {bad}");
+            card.coast_within(1_000.0, Coast::QUICK, 0.0, bad, ms(0));
+            assert_eq!(card.target(), 100.0, "an upper limit of {bad}");
+            card.coast_within(1_000.0, Coast::QUICK, bad, 50.0, ms(0));
+            assert_eq!(card.target(), 50.0, "a lower limit of {bad} below 50");
+        }
     }
 }

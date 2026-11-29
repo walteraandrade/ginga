@@ -7,7 +7,7 @@
 use std::{env, fmt::Write as _, fs, path::Path};
 
 /// Where the GPUI examples are compiled: a block that only includes files from here is the adapter's.
-const ADAPTER: &str = "crates/ginga-gpui/";
+const ADAPTER_DIR: &str = "crates/ginga-gpui/";
 
 fn main() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -61,7 +61,7 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
         assert!(
             !info.split(',').any(|word| word.trim() == "ignore"),
             "{page} has an `ignore` block, which no test compiles: write an engine example \
-             as a `rust` block, or include a GPUI one from a file in {ADAPTER} with \
+             as a `rust` block, or include a GPUI one from a file in {ADAPTER_DIR} with \
              `{{{{#include file:anchor}}}}`"
         );
         let mut block = vec![line];
@@ -75,7 +75,7 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
         let adapters = body
             .iter()
             .filter(|line| !line.trim().is_empty())
-            .all(|line| line.starts_with("{{#include ") && line.contains(ADAPTER));
+            .all(|line| line.starts_with("{{#include ") && line.contains(ADAPTER_DIR));
         if !(adapters && body.iter().any(|line| !line.trim().is_empty())) {
             for line in block {
                 kept.push_str(line);

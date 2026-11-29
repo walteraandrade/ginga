@@ -382,24 +382,26 @@ impl<T: Animatable> Motion<T> {
         state: &State<T::Channels>,
         now: Duration,
     ) -> Option<Drive<T::Channels>> {
-        let mut offset = state.value;
+        let shape = spring.shape();
+        let (mut offset, mut coefficient) = (state.value, state.value);
         let mut seconds = 0f32;
-        for ((left, speed), target) in offset
+        for (((left, folded), speed), target) in offset
             .as_mut()
             .iter_mut()
+            .zip(coefficient.as_mut())
             .zip(state.velocity.as_ref())
             .zip(self.target.as_ref())
         {
             *left -= target;
-            seconds = seconds.max(spring.settle_secs(*left, *speed, T::PRECISION));
+            *folded = shape.coefficient(*left, *speed);
+        }
+        // A loop of its own: folded into the one above, a change of course
+        // cost 41 instructions more.
+        for (left, folded) in offset.as_ref().iter().zip(coefficient.as_ref()) {
+            seconds = seconds.max(shape.settle_secs(*left, *folded, T::PRECISION));
         }
         if seconds <= 0.0 {
             return None;
-        }
-        let shape = spring.shape();
-        let mut coefficient = offset;
-        for (folded, speed) in coefficient.as_mut().iter_mut().zip(state.velocity.as_ref()) {
-            *folded = shape.coefficient(*folded, *speed);
         }
         Some(Drive::Spring {
             shape,

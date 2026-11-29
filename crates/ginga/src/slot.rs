@@ -171,16 +171,16 @@ impl<T: PartialEq> Slot<T> {
     /// whose way out is over.
     pub fn frame(&mut self, now: Duration) -> [Option<Shown<'_, T>>; 3] {
         let waiting = self.waits_until.is_some_and(|until| now < until);
-        let (gone, first) = self.leaving[0].let_go(now);
+        let (gone, first) = self.leaving[0].read_and_let_go(now);
         self.keep_gone(gone);
-        let (gone, second) = self.leaving[1].let_go(now);
+        let (gone, second) = self.leaving[1].read_and_let_go(now);
         self.keep_gone(gone);
         // Content that waits is not drawn, and is wanted: nothing to let go,
         // and no amount to read.
         let current = if waiting && self.current.is_wanted() {
             None
         } else {
-            let (gone, current) = self.current.let_go(now);
+            let (gone, current) = self.current.read_and_let_go(now);
             self.keep_gone(gone);
             current.filter(|_| !waiting)
         };
@@ -194,15 +194,11 @@ impl<T: PartialEq> Slot<T> {
     /// Drops the contents whose way out is over at `now`.
     fn let_go(&mut self, now: Duration) {
         for index in 0..self.leaving.len() {
-            if !self.leaving[index].is_wanted() {
-                let (gone, _) = self.leaving[index].let_go(now);
-                self.keep_gone(gone);
-            }
-        }
-        if !self.current.is_wanted() {
-            let (gone, _) = self.current.let_go(now);
+            let gone = self.leaving[index].let_go(now);
             self.keep_gone(gone);
         }
+        let gone = self.current.let_go(now);
+        self.keep_gone(gone);
     }
 
     /// Keeps `gone` for [`take_gone`](Self::take_gone); when the slot
@@ -648,5 +644,27 @@ mod tests {
         assert_eq!(leaving.map(|shown| shown.progress), Some(0.5));
         assert!(arriving.is_none(), "it waits, unseen");
         assert_eq!(crate::motion::samples(), 1);
+    }
+
+    #[test]
+    fn a_show_reads_only_what_leaves() {
+        let mut slot = Slot::new(Swap::Sync);
+        slot.show("one", ways(), ms(0));
+        slot.show("two", ways(), ms(10));
+        crate::motion::samples();
+        slot.show("three", ways(), ms(20));
+        assert_eq!(crate::motion::samples(), 1, "one leaves; two is wanted");
+        slot.show("four", ways(), ms(30));
+        assert_eq!(crate::motion::samples(), 2, "one and two leave");
+    }
+
+    #[test]
+    fn showing_what_is_shown_reads_nothing() {
+        let mut slot = Slot::new(Swap::Sync);
+        slot.show("one", ways(), ms(0));
+        slot.frame(ms(200));
+        crate::motion::samples();
+        slot.show("one", ways(), ms(300));
+        assert_eq!(crate::motion::samples(), 0);
     }
 }

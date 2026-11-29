@@ -112,6 +112,30 @@ fn toward_draws_the_engines_value_for_the_frames_time(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn inspecting_before_the_first_frame_leaves_the_clock_unstarted(cx: &mut TestAppContext) {
+    let mut width = Motion::at(0.);
+    // Held mutably, as a view's own field is, it is read the same way.
+    let held = &mut width;
+    assert_eq!(cx.update(|cx| held.inspect(cx).1), Duration::ZERO);
+    cx.executor().advance_clock(ms(100));
+    assert_eq!(
+        cx.update(|cx| width.inspect(cx).1),
+        Duration::ZERO,
+        "no frame drew it, so its clock has not started"
+    );
+}
+
+#[gpui::test]
+fn inspecting_after_a_frame_gives_the_time_on_its_clock(cx: &mut TestAppContext) {
+    let (window, _) = open_panel(cx);
+    cx.executor().advance_clock(ms(30));
+    let now = window
+        .update(cx, |panel, _, cx| panel.width.inspect(cx).1)
+        .unwrap();
+    assert_eq!(now, ms(30), "counted from the first frame that drew it");
+}
+
+#[gpui::test]
 fn toward_moves_at_once_under_reduced_motion(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (window, drawn) = open_panel(cx);

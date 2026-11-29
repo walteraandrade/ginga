@@ -399,16 +399,23 @@ fn match_keys<K: PartialEq, T>(
 ) -> (Vec<bool>, Vec<Option<usize>>) {
     let mut known = vec![None; incoming.len()];
     let mut cursor = 0;
+    // Items no entry has claimed yet: once there are none, the entries left
+    // all leave, and searching for them would only compare keys in vain.
+    let mut unclaimed = incoming.len();
     let stays = old
         .iter()
         .enumerate()
         .map(|(index, entry)| {
+            if unclaimed == 0 {
+                return false;
+            }
             let found = (cursor..incoming.len())
                 .chain(0..cursor)
                 .find(|&at| incoming[at].0 == entry.key && known[at].is_none());
             if let Some(at) = found {
                 known[at] = Some(index);
                 cursor = at + 1;
+                unclaimed -= 1;
             }
             found.is_some()
         })
@@ -1124,6 +1131,27 @@ ms        3       1       2
             assert_eq!(moved.visits, size, "move the front of {len} to the back");
             let expected: Vec<_> = (1..len).chain([0]).map(present).collect();
             assert_eq!(moved.drawn, expected);
+
+            // The front walk fails on the first key, which then searches the
+            // items in vain; the keys after it each find themselves at once,
+            // and once every item is claimed the cut tail is not searched.
+            let half = len / 2;
+            let cut = cost(len, 1..half);
+            assert_eq!(
+                cut.comparisons,
+                1 + 2 * (size / 2 - 1),
+                "cut {len} to 1..{half}"
+            );
+            let expected: Vec<_> = (0..len)
+                .map(|key| {
+                    if key == 0 || key >= half {
+                        (key, Phase::Exiting)
+                    } else {
+                        present(key)
+                    }
+                })
+                .collect();
+            assert_eq!(cut.drawn, expected);
         }
     }
 

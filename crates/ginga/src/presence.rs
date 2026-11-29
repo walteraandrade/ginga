@@ -172,20 +172,36 @@ impl<T> Presence<T> {
     /// call a frame needs: it also lets go of content whose way out is over.
     pub fn frame(&mut self, now: Duration) -> Option<Shown<'_, T>> {
         // A presence alone has no one to hand what it let go.
-        let (gone, amount) = self.let_go(now);
+        let (gone, amount) = self.read_and_let_go(now);
         drop(gone);
         self.shown(amount?)
     }
 
     /// Drops the content if its way out is over at `now`, and hands it back.
-    /// With it comes the amount at `now`, read once for the frame to draw
-    /// with, or `None` when there is no content to read it for.
-    pub(crate) fn let_go(&mut self, now: Duration) -> (Option<T>, Option<Sample<f32>>) {
+    /// It reads the amount only for content on its way out.
+    pub(crate) fn let_go(&mut self, now: Duration) -> Option<T> {
+        if self.wanted {
+            return None;
+        }
+        let amount = self.amount_at(now)?;
+        self.let_go_at(amount)
+    }
+
+    /// Reads the amount at `now`, once, for a frame to draw with, and lets go
+    /// of the content as [`let_go`](Self::let_go) does. Gives what it let go
+    /// and the amount, `None` when there is no content to read it for.
+    pub(crate) fn read_and_let_go(&mut self, now: Duration) -> (Option<T>, Option<Sample<f32>>) {
         let amount = self.amount_at(now);
-        let gone = amount
-            .filter(|amount| !self.wanted && amount.settled)
-            .and_then(|_| self.content.take());
-        (gone, amount)
+        (amount.and_then(|amount| self.let_go_at(amount)), amount)
+    }
+
+    /// Drops the content if, with the amount at `amount`, its way out is over.
+    fn let_go_at(&mut self, amount: Sample<f32>) -> Option<T> {
+        if !self.wanted && amount.settled {
+            self.content.take()
+        } else {
+            None
+        }
     }
 
     /// What to draw at `now`, without changing anything.

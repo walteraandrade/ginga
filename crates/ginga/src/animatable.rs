@@ -81,6 +81,7 @@ pub trait Animatable: Copy {
     /// channels, as a [`Color`](crate::Color)'s is, answers with it first.
     #[doc(hidden)]
     #[must_use]
+    #[inline]
     fn is_same_target(self, _goal: Self, goal_channels: &Self::Channels) -> bool {
         self.to_channels() == *goal_channels
     }

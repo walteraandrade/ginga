@@ -126,6 +126,7 @@ impl Animatable for Color {
     /// Equal fields are the same target without the three `powf` of
     /// [`to_channels`](Self::to_channels); fields that differ can still give
     /// the same channels, as two colors with no alpha do.
+    #[inline]
     fn is_same_target(self, goal: Self, goal_channels: &[f32; 4]) -> bool {
         self == goal || self.to_channels() == *goal_channels
     }

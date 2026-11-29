@@ -301,7 +301,7 @@ ms           value
         assert_eq!(knob.target(), 50.0);
         knob.coast_within(-3_000.0, Coast::QUICK, 50.0, 0.0, ms(1_000));
         assert_eq!(knob.target(), 0.0);
-        // A limit that is not a number leaves the other as both: no panic.
+        // A limit that is not a number is no limit on its side.
         knob.coast_within(100.0, Coast::QUICK, f32::NAN, 5.0, ms(2_000));
         assert_eq!(knob.target(), 5.0);
     }
@@ -329,7 +329,13 @@ ms           value
     fn a_coast_too_long_for_a_duration_never_panics() {
         let endless = Coast::new(Duration::from_secs(u64::MAX)).unwrap();
         let mut card = Motion::at(0.0);
+        // It would coast past every number: no speed, so it stays put.
         card.coast(f32::MAX, endless, ms(0));
+        assert_eq!(card.target(), 0.0);
+        assert_eq!(card.settles_at(), Some(ms(0)));
+        // One that ends within numbers but not within a `Duration` settles
+        // at the end of time.
+        card.coast(1.0, endless, ms(0));
         assert_eq!(card.settles_at(), Some(Duration::MAX));
         let mut fast = Motion::at(0.0);
         fast.coast(f32::MAX, Coast::QUICK, ms(0));

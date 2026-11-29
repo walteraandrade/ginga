@@ -1,6 +1,6 @@
 # Ways in and out
 
-`present` draws a thing while it is there and keeps drawing it on its way out, with no field in the view: say each frame whether it is there, and how it comes and goes. It arrives from `arrive_from` and leaves to `leave_to`, each an offset and an opacity; wanted again on its way out, it turns around from where it is. While it leaves it takes no clicks, and the focus leaves it. Other content in its place swaps, crossing (`Swap::Sync`) or one after the other (`Swap::Wait`).
+`present` draws a thing while it is there and keeps drawing it on its way out, with no field in the view: say each frame whether it is there, and how it comes and goes. It arrives from `arrive_from` and leaves to `leave_to`, each an offset and an opacity; wanted again on its way out, it turns around from where it is. While it leaves it takes no clicks, and the focus leaves it. Other content in its place swaps, as `.swap(..)` says: crossing (`Swap::Sync`, the default) or one after the other (`Swap::Wait`).
 
 ```rust,ignore
 use std::time::Duration;

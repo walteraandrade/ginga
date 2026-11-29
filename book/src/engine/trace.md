@@ -1,6 +1,6 @@
 # Motion as text
 
-`Trace::of(&motion, from, step)` reads a motion at regular times until it settles. Printing it gives one row per step:
+`Trace::of(&motion, from, step)` reads a motion at regular times until it settles. `trace.rows()` hands back its steps, each a `Row` of a time (`at`), the values and whether it is `settled`. Printing it gives one row per step:
 
 ```text
 ms           value

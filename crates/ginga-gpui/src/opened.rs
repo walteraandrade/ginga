@@ -30,9 +30,12 @@ pub trait OpenExt: Styled + IntoElement + 'static {
     /// `0.0`. `id` keeps the height it measured last, for as long as it is
     /// drawn.
     ///
-    /// The id must be unique among its siblings: two elements with the same
-    /// id under the same parent ids share one height, with no error. In a
-    /// list, give each its key, such as `("answer", item.id)`.
+    /// The id must be unique under its nearest ancestor with an id: GPUI tells
+    /// elements apart only by the ids around them, and a `div` without an id is
+    /// not one of them, so two elements with the same id share one height, with
+    /// no error, even in two different rows of a list. In a list, give each row
+    /// an id, or put the key in every id inside it, such as
+    /// `("answer", item.id)`.
     ///
     /// The progress comes from whatever moves it: a presence's, a motion's.
     ///

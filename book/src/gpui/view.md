@@ -36,6 +36,6 @@ The calls on an element come from traits; the crate has no prelude, so import th
 | `present(id, content, ways, draw)`, then `.arrive_from(..)`, `.leave_to(..)`, `.swap(..)`, `.on_gone(..)` | the function `ginga_gpui::present` |
 | GPUI's own: `.w(..)`, `.bg(..)`, `.child(..)`, `.id(..)`, `.on_click(..)` | `gpui::Styled`, `gpui::ParentElement`, `gpui::InteractiveElement`, `gpui::StatefulInteractiveElement`, or all of them with `gpui::prelude::*` |
 
-`.look`, `.glides`, `.opened` and `present` keep their motion in GPUI's element state under the id they are given, and GPUI tells elements apart by their id and the ids around them. So an id must be unique among its siblings: two elements with the same id under the same parent ids share one motion and move wrong, with no error. In a list, give each its key: `("row", row.id)`.
+`.look`, `.glides`, `.opened` and `present` keep their motion in GPUI's element state under the id they are given. So an id must be unique under its nearest ancestor with an id: GPUI tells elements apart only by the ids around them, and a `div` without an id is not one of them, so two elements with the same id share one motion and move wrong, with no error, even in two different rows of a list. In a list, give each row an id, or put the key in every id inside it: `("row", row.id)`.
 
 When the logic of a motion lives in a crate that knows nothing about GPUI, that crate keeps a `ginga::Motion` and takes the time as an argument; the view supplies it with `ginga_gpui::Clock`.

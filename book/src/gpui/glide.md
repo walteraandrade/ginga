@@ -1,6 +1,6 @@
 # Gliding to a new place
 
-`.glides(id, transition)` makes an element travel to where layout puts it, instead of jumping there: a card in a wrapping row when one before it goes, a panel's content when a sidebar opens, a row when the one above it grows. It is drawn where it was in the frame of the move and heads for its new place, keeping its speed if the place changes again on the way. Its motion is kept under its id. The id must be unique among its siblings: two elements with the same id under the same parent ids share one motion and move wrong, with no error. In a list, give each its key: `("card", card.id)`.
+`.glides(id, transition)` makes an element travel to where layout puts it, instead of jumping there: a card in a wrapping row when one before it goes, a panel's content when a sidebar opens, a row when the one above it grows. It is drawn where it was in the frame of the move and heads for its new place, keeping its speed if the place changes again on the way. Its motion is kept under its id. The id must be unique under its nearest ancestor with an id: GPUI tells elements apart only by the ids around them, and a `div` without an id is not one of them, so two elements with the same id share one motion and move wrong, with no error, even in two different rows of a list. In a list, give each row an id, or put the key in every id inside it: `("card", card.id)`.
 
 ```rust,ignore
 use ginga_gpui::{GlideExt, Spring};

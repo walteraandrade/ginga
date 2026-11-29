@@ -416,3 +416,17 @@ fn a_panel_after_its_rows_counts_its_delay_from_its_layout(cx: &mut TestAppConte
     cx.run_until_parked();
     assert_eq!(f32::from(widths.borrow()[0]), 50.);
 }
+
+#[gpui::test]
+fn the_schedule_keeps_its_steps_when_its_clock_and_the_elements_differ(cx: &mut TestAppContext) {
+    // The elements start their clocks when the window opens; the variant's
+    // starts at its first change, 1 s later. Each delay and each end is moved
+    // from one clock to the other, so the steps are the same as when both
+    // clocks start together.
+    let rows_first = open(cx, Order::ChildrenFirst, Drawn::Inside);
+    rows_first.after(1000, cx);
+    assert_eq!(rows_first.schedule(cx), THE_PANEL_AFTER_ITS_ROWS);
+    let panel_first = open(cx, Order::ParentFirst, Drawn::Inside);
+    panel_first.after(1000, cx);
+    assert_eq!(panel_first.schedule(cx), ROWS_AFTER_THE_PANEL);
+}

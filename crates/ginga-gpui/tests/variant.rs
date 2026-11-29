@@ -264,7 +264,10 @@ fn a_panel_laid_out_closed_on_its_change_waits_for_its_rows_once_open(cx: &mut T
 "
     );
     // And it told the schedule when it ends: 300 ms after the change. The
-    // handle's `Debug` is the one place that shows it.
+    // handle's `Debug` is the one place that shows it: nothing public reads
+    // a `ChildrenFirst` parent's end, and an accessor for one test would
+    // grow the API. So this check is tied to the engine's `Debug` text, and
+    // a rename of its field breaks it with no change in behavior.
     let variant = format!("{:?}", menu.menu);
     assert!(
         variant.contains("parent_ends: Some(300ms)"),

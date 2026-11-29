@@ -9,7 +9,6 @@ struct Slider {
 
 impl Render for Slider {
     #[rustfmt::skip]
-    #[expect(clippy::cast_precision_loss, reason = "a stop's number, from 0 to 4")]
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 // ANCHOR: knob
 use ginga_gpui::{Drag, DragExt};

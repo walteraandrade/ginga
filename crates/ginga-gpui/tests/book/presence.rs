@@ -12,7 +12,6 @@ struct Rows {
 
 impl Render for Rows {
     #[rustfmt::skip]
-    #[expect(clippy::cast_precision_loss, reason = "a row's index, far below 2^24")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 // ANCHOR: rows
 use ginga_gpui::Spring;

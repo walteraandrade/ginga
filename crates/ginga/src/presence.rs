@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{Motion, Transition};
+use crate::{Motion, Sample, Transition};
 
 /// How something arrives and how it leaves.
 ///
@@ -172,24 +172,38 @@ impl<T> Presence<T> {
     /// call a frame needs: it also lets go of content whose way out is over.
     pub fn frame(&mut self, now: Duration) -> Option<Shown<'_, T>> {
         // A presence alone has no one to hand what it let go.
-        drop(self.let_go(now));
-        self.sample(now)
+        let (gone, amount) = self.let_go(now);
+        drop(gone);
+        self.shown(amount?)
     }
 
-    /// Drops the content if its way out is over at `now`.
-    pub(crate) fn let_go(&mut self, now: Duration) -> Option<T> {
-        if !self.wanted && self.amount.sample(now).settled {
-            self.content.take()
-        } else {
-            None
-        }
+    /// Drops the content if its way out is over at `now`, and hands it back.
+    /// With it comes the amount at `now`, read once for the frame to draw
+    /// with, or `None` when there is no content to read it for.
+    pub(crate) fn let_go(&mut self, now: Duration) -> (Option<T>, Option<Sample<f32>>) {
+        let amount = self.amount_at(now);
+        let gone = amount
+            .filter(|amount| !self.wanted && amount.settled)
+            .and_then(|_| self.content.take());
+        (gone, amount)
     }
 
     /// What to draw at `now`, without changing anything.
     #[must_use]
     pub fn sample(&self, now: Duration) -> Option<Shown<'_, T>> {
+        self.shown(self.amount_at(now)?)
+    }
+
+    /// The amount at `now`, or `None`, without reading it, when there is no
+    /// content.
+    fn amount_at(&self, now: Duration) -> Option<Sample<f32>> {
+        self.content.as_ref()?;
+        Some(self.amount.sample(now))
+    }
+
+    /// What to draw when the amount is `amount`.
+    pub(crate) fn shown(&self, amount: Sample<f32>) -> Option<Shown<'_, T>> {
         let content = self.content.as_ref()?;
-        let amount = self.amount.sample(now);
         let phase = match (self.wanted, amount.settled) {
             (true, true) => Phase::Present,
             (true, false) => Phase::Entering,
@@ -391,5 +405,27 @@ mod tests {
         let just_after = presence.frame(ms(70)).unwrap();
         assert_eq!(just_after.phase, Phase::Exiting);
         assert!(just_after.progress > arriving, "it still coasts in");
+    }
+
+    #[test]
+    fn a_frame_reads_the_amount_once_and_draws_what_a_sample_does() {
+        let mut presence = Presence::absent();
+        presence.show("toast", fade(), ms(0));
+        presence.hide(fade(), ms(200));
+        for now in [50, 100, 250, 300] {
+            let sampled = presence
+                .sample(ms(now))
+                .map(|shown| (shown.phase, shown.progress));
+            crate::motion::samples();
+            let framed = presence
+                .frame(ms(now))
+                .map(|shown| (shown.phase, shown.progress));
+            assert_eq!(crate::motion::samples(), 1, "at {now}");
+            assert_eq!(framed, sampled, "at {now}");
+        }
+        assert!(presence.content.is_none(), "let go at 300");
+        crate::motion::samples();
+        assert!(presence.frame(ms(350)).is_none());
+        assert_eq!(crate::motion::samples(), 0, "nothing held, nothing read");
     }
 }

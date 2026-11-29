@@ -170,18 +170,39 @@ impl<T: PartialEq> Slot<T> {
     /// until its wait is over. Like [`Presence::frame`], it lets go of content
     /// whose way out is over.
     pub fn frame(&mut self, now: Duration) -> [Option<Shown<'_, T>>; 3] {
-        self.let_go(now);
-        self.sample(now)
+        let waiting = self.waits_until.is_some_and(|until| now < until);
+        let (gone, first) = self.leaving[0].let_go(now);
+        self.keep_gone(gone);
+        let (gone, second) = self.leaving[1].let_go(now);
+        self.keep_gone(gone);
+        // Content that waits is not drawn, and is wanted: nothing to let go,
+        // and no amount to read.
+        let current = if waiting && self.current.is_wanted() {
+            None
+        } else {
+            let (gone, current) = self.current.let_go(now);
+            self.keep_gone(gone);
+            current.filter(|_| !waiting)
+        };
+        [
+            first.and_then(|amount| self.leaving[0].shown(amount)),
+            second.and_then(|amount| self.leaving[1].shown(amount)),
+            current.and_then(|amount| self.current.shown(amount)),
+        ]
     }
 
     /// Drops the contents whose way out is over at `now`.
     fn let_go(&mut self, now: Duration) {
         for index in 0..self.leaving.len() {
-            let gone = self.leaving[index].let_go(now);
+            if !self.leaving[index].is_wanted() {
+                let (gone, _) = self.leaving[index].let_go(now);
+                self.keep_gone(gone);
+            }
+        }
+        if !self.current.is_wanted() {
+            let (gone, _) = self.current.let_go(now);
             self.keep_gone(gone);
         }
-        let gone = self.current.let_go(now);
-        self.keep_gone(gone);
     }
 
     /// Keeps `gone` for [`take_gone`](Self::take_gone); when the slot
@@ -594,5 +615,38 @@ mod tests {
             slot.frame(ms(400))[2].map(|shown| *shown.content),
             Some("one")
         );
+    }
+
+    #[test]
+    fn a_frame_reads_each_amount_once_and_draws_what_a_sample_does() {
+        let mut slot = Slot::new(Swap::Sync);
+        slot.show("one", ways(), ms(0));
+        slot.show("two", ways(), ms(100));
+        slot.show("three", ways(), ms(150));
+        // Each content held is read once, the last frame of its way out too.
+        for (now, held) in [(160, 3), (220, 3), (260, 2)] {
+            let sampled = slot
+                .sample(ms(now))
+                .map(|shown| shown.map(|s| (s.phase, s.progress)));
+            crate::motion::samples();
+            let framed = slot
+                .frame(ms(now))
+                .map(|shown| shown.map(|s| (s.phase, s.progress)));
+            assert_eq!(crate::motion::samples(), held, "at {now}");
+            assert_eq!(framed, sampled, "at {now}");
+        }
+        assert_eq!(all_gone(&mut slot), ["one", "two"]);
+    }
+
+    #[test]
+    fn a_frame_while_content_waits_reads_only_what_leaves() {
+        let mut slot = Slot::new(Swap::Wait);
+        slot.show("one", ways(), ms(0));
+        slot.show("two", ways(), ms(100));
+        crate::motion::samples();
+        let [leaving, _, arriving] = slot.frame(ms(150));
+        assert_eq!(leaving.map(|shown| shown.progress), Some(0.5));
+        assert!(arriving.is_none(), "it waits, unseen");
+        assert_eq!(crate::motion::samples(), 1);
     }
 }

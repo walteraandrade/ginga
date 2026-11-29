@@ -328,23 +328,17 @@ impl<K: PartialEq, T> PresenceList<K, T> {
         let incoming: Vec<(K, T)> = first_change.into_iter().chain(items).collect();
         // The places told so far may no longer follow the order.
         self.placed_in_order = false;
-        let mut old: Vec<Option<Entry<K, T>>> = self.entries.drain(same..).map(Some).collect();
-        let stays: Vec<bool> = old
-            .iter()
-            .flatten()
-            .map(|entry| incoming.iter().any(|(key, _)| *key == entry.key))
-            .collect();
-        for (key, content) in incoming {
-            let known = old
-                .iter()
-                .position(|entry| entry.as_ref().is_some_and(|entry| entry.key == key));
+        let (stays, known) = match_keys(&self.entries[same..], &incoming);
+        let mut old = Old {
+            entries: self.entries.drain(same..).map(Some).collect(),
+            stays,
+            released: 0,
+            staying: 0,
+        };
+        for ((key, content), known) in incoming.into_iter().zip(known) {
             let Some(index) = known else {
-                let next_staying = old
-                    .iter()
-                    .zip(&stays)
-                    .position(|(entry, stays)| entry.is_some() && *stays)
-                    .unwrap_or(old.len());
-                self.release(&mut old[..next_staying], &stays, in_out, now);
+                let next_staying = old.next_staying();
+                old.release(next_staying, &mut self.entries, in_out, now);
                 let amount = self.arriving(in_out, now);
                 self.entries.push(Entry {
                     key,
@@ -357,8 +351,8 @@ impl<K: PartialEq, T> PresenceList<K, T> {
                 });
                 continue;
             };
-            self.release(&mut old[..index], &stays, in_out, now);
-            let Some(mut entry) = old[index].take() else {
+            old.release(index, &mut self.entries, in_out, now);
+            let Some(mut entry) = old.entries[index].take() else {
                 continue;
             };
             entry.content = content;
@@ -368,29 +362,8 @@ impl<K: PartialEq, T> PresenceList<K, T> {
             }
             self.entries.push(entry);
         }
-        self.release(&mut old, &stays, in_out, now);
+        old.release(old.entries.len(), &mut self.entries, in_out, now);
         self.filled = true;
-    }
-
-    /// Moves the entries of `old` that are not in the new list into the list,
-    /// on their way out, so they keep their place.
-    fn release(
-        &mut self,
-        old: &mut [Option<Entry<K, T>>],
-        stays: &[bool],
-        in_out: InOut,
-        now: Duration,
-    ) {
-        for (entry, _) in old.iter_mut().zip(stays).filter(|(_, stays)| !**stays) {
-            let Some(mut entry) = entry.take() else {
-                continue;
-            };
-            if entry.wanted {
-                entry.wanted = false;
-                entry.amount.set_target(0.0, in_out.exit, now);
-            }
-            self.entries.push(entry);
-        }
     }
 
     fn arriving(&self, in_out: InOut, now: Duration) -> Motion<f32> {
@@ -400,6 +373,83 @@ impl<K: PartialEq, T> PresenceList<K, T> {
         let mut amount = Motion::at(0.0);
         amount.set_target(1.0, in_out.enter, now);
         amount
+    }
+}
+
+/// Matches each entry of `old` with the item of `incoming` that has its key.
+/// Gives, for each entry, whether it stays, and for each item, where its
+/// entry is in `old`, if it has one. Each search starts just after the last
+/// match and wraps around, so a list that keeps its order, with keys added or
+/// taken anywhere, costs comparisons linear in its length; a reorder can cost
+/// more.
+fn match_keys<K: PartialEq, T, U>(
+    old: &[Entry<K, U>],
+    incoming: &[(K, T)],
+) -> (Vec<bool>, Vec<Option<usize>>) {
+    let mut known = vec![None; incoming.len()];
+    let mut cursor = 0;
+    let len = incoming.len();
+    let stays = old
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let found = (0..len)
+                .map(|step| (cursor + step) % len)
+                .find(|&at| known[at].is_none() && incoming[at].0 == entry.key);
+            if let Some(at) = found {
+                known[at] = Some(index);
+                cursor = at + 1;
+            }
+            found.is_some()
+        })
+        .collect();
+    (stays, known)
+}
+
+/// The entries a `sync` takes out of the list, to put back in the new order.
+struct Old<K, T> {
+    entries: Vec<Option<Entry<K, T>>>,
+    /// Whether each entry has a key in the new list.
+    stays: Vec<bool>,
+    /// No entry before this one leaves and is still here.
+    released: usize,
+    /// No entry before this one stays and is still here.
+    staying: usize,
+}
+
+impl<K, T> Old<K, T> {
+    /// The index of the first entry that stays and is still here, or the
+    /// number of entries.
+    fn next_staying(&mut self) -> usize {
+        while self.staying < self.entries.len()
+            && !(self.stays[self.staying] && self.entries[self.staying].is_some())
+        {
+            self.staying += 1;
+        }
+        self.staying
+    }
+
+    /// Moves the entries before `until` that are not in the new list into
+    /// `list`, on their way out, so they keep their place.
+    fn release(&mut self, until: usize, list: &mut Vec<Entry<K, T>>, in_out: InOut, now: Duration) {
+        let from = self.released.min(until);
+        for (entry, stays) in self.entries[from..until]
+            .iter_mut()
+            .zip(&self.stays[from..until])
+        {
+            if *stays {
+                continue;
+            }
+            let Some(mut entry) = entry.take() else {
+                continue;
+            };
+            if entry.wanted {
+                entry.wanted = false;
+                entry.amount.set_target(0.0, in_out.exit, now);
+            }
+            list.push(entry);
+        }
+        self.released = self.released.max(until);
     }
 }
 
@@ -932,6 +982,84 @@ ms        3       1       2
                 assert!((drawn - last).abs() < 7.0, "at {now}: {last} then {drawn}");
             }
             last = Some(drawn);
+        }
+    }
+
+    std::thread_local! {
+        static COMPARISONS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    }
+
+    /// A key that counts, on this thread, how many times it is compared.
+    #[derive(Debug, Clone, Copy)]
+    struct Counted(u32);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            COMPARISONS.set(COMPARISONS.get() + 1);
+            self.0 == other.0
+        }
+    }
+
+    /// How many key comparisons one `sync` of a list holding `0..len` to
+    /// `keys` takes, and the keys drawn just after it.
+    fn comparisons(len: u32, keys: impl IntoIterator<Item = u32>) -> (usize, Vec<(u32, Phase)>) {
+        let mut rows = PresenceList::new();
+        rows.sync((0..len).map(|key| (Counted(key), ())), in_out(), ms(0));
+        COMPARISONS.set(0);
+        rows.sync(
+            keys.into_iter().map(|key| (Counted(key), ())),
+            in_out(),
+            ms(1_000),
+        );
+        let count = COMPARISONS.get();
+        let drawn = rows
+            .frame(ms(1_050))
+            .map(|row| (row.key.0, row.phase))
+            .collect();
+        (count, drawn)
+    }
+
+    #[test]
+    fn a_change_in_one_place_compares_keys_a_number_of_times_linear_in_the_length() {
+        for len in [1_000, 4_000] {
+            let bound = 3 * len as usize;
+            let present = |key| (key, Phase::Present);
+
+            let (count, drawn) = comparisons(len, (len..=len).chain(0..len));
+            assert!(
+                count <= bound,
+                "insert at the front of {len}: {count} comparisons"
+            );
+            let expected: Vec<_> = [(len, Phase::Entering)]
+                .into_iter()
+                .chain((0..len).map(present))
+                .collect();
+            assert_eq!(drawn, expected);
+
+            let middle = len / 2;
+            let (count, drawn) = comparisons(len, (0..len).filter(|key| *key != middle));
+            assert!(
+                count <= bound,
+                "remove from the middle of {len}: {count} comparisons"
+            );
+            let expected: Vec<_> = (0..len)
+                .map(|key| {
+                    if key == middle {
+                        (key, Phase::Exiting)
+                    } else {
+                        present(key)
+                    }
+                })
+                .collect();
+            assert_eq!(drawn, expected);
+
+            let (count, drawn) = comparisons(len, 0..=len);
+            assert!(count <= bound, "append to {len}: {count} comparisons");
+            let expected: Vec<_> = (0..len)
+                .map(present)
+                .chain([(len, Phase::Entering)])
+                .collect();
+            assert_eq!(drawn, expected);
         }
     }
 }

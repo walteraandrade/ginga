@@ -12,11 +12,26 @@ case_name=$1
 which=${2:-moving}
 cargo build --quiet --release -p ginga --example bench
 bench="${CARGO_TARGET_DIR:-$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')}/release/examples/bench"
+# The instructions of one run, or the run's own output and a failure.
 refs() {
-    valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$bench" --ir "$@" 2>&1 >/dev/null |
-        sed -n 's/.*I *refs: *//p' | tr -d ,
+    log=$(mktemp)
+    if ! valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$bench" --ir "$@" >/dev/null 2>"$log"; then
+        cat "$log" >&2
+        rm -f "$log"
+        echo "bench-ir: cachegrind failed on: $*" >&2
+        exit 1
+    fi
+    count=$(sed -n 's/.*I *refs: *//p' "$log" | tr -d ,)
+    rm -f "$log"
+    case $count in
+    '' | *[!0-9]*)
+        echo "bench-ir: no instruction count from cachegrind on: $*" >&2
+        exit 1
+        ;;
+    esac
+    echo "$count"
 }
 frames=$("$bench" --ir "$case_name" "$which")
-base=$(refs none)
-with=$(refs "$case_name" "$which")
+base=$(refs none) || exit 1
+with=$(refs "$case_name" "$which") || exit 1
 echo "$case_name, $which: $(( (with - base) / frames )) instructions per frame"

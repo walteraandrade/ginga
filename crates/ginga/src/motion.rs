@@ -946,6 +946,7 @@ ms           value
     #[test]
     fn the_target_it_is_already_going_to_is_not_split_into_channels() {
         let mut motion = Motion::at(Counted(0.0));
+        splits();
         motion.toward(Counted(100.0), linear(200), ms(0));
         assert!(splits() > 0, "a new target is split");
         for now in [0, 50, 100, 200, 400] {

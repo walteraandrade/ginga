@@ -84,7 +84,7 @@ Types are in `code`. Unless it says otherwise, a type is in the engine, `ginga`;
 
 **Row** (`Row`). One line of a trace: a time, the value of each channel, and whether it is settled.
 
-**Traceable** (`Traceable`). What a trace can write down: a motion, keyframes, or a look motion with a named column for each value.
+**Traceable** (`Traceable`). What a trace can write down: a motion, keyframes, a mapped value, or a look motion with a named column for each value.
 
 ## Things that come and go
 

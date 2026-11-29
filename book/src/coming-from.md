@@ -68,13 +68,13 @@ assert_eq!(fade.sample(at(-0.04)).value, 0.0); // past the start: held there
 
 ## A stagger backward or from the centre
 
-A child's place is a number you give, so the order is yours. Backward on the way back:
+A child's place is a number you give, so the order is yours. Each `row` is a child's look, as in [A parent and its children](gpui/variants.md). Backward on the way back:
 
 ```rust,ignore
 use ginga_gpui::{LookExt, Spring};
 use gpui::div;
 
-// `row` is child `n`'s look, as in A parent and its children, and `last` the last child's `n`.
+// `n` is the child's place, and `last` the last child's `n`.
 div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, if open { n } else { last - n })
 ```
 

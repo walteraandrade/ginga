@@ -148,7 +148,8 @@ impl<T: Animatable> Motion<T> {
     /// A target with a channel that is not finite, such as `f32::NAN`, is
     /// ignored: there is no value that far, so the motion keeps its course.
     pub fn set_target(&mut self, target: T, transition: impl Into<Transition>, now: Duration) {
-        if !all_finite(&target.to_channels()) {
+        let channels = target.to_channels();
+        if !all_finite(&channels) {
             return;
         }
         let transition = transition.into();
@@ -163,7 +164,7 @@ impl<T: Animatable> Motion<T> {
         };
         let state = self.state(now, read);
         self.goal = target;
-        self.target = target.to_channels();
+        self.target = channels;
         let start = now.saturating_add(delay);
         // Three ways to say "jump": no motion, a zero-length tween, a spring
         // with no response. Without a delay a jump rests on the target at once;
@@ -191,7 +192,8 @@ impl<T: Animatable> Motion<T> {
 
     /// Lets the value go at `now` with `velocity`, in units per second: it
     /// coasts on and slows to a stop where [`Coast::rest`] says. A speed that
-    /// is not a number, or not finite, counts as none.
+    /// is not a number, or not finite, counts as none, and so does one that
+    /// would carry a channel past every number.
     ///
     /// ```
     /// use std::time::Duration;
@@ -206,7 +208,7 @@ impl<T: Animatable> Motion<T> {
     /// ```
     pub fn coast(&mut self, velocity: T, coast: Coast, now: Duration) {
         let from = self.state(now, Read::Value).value;
-        let velocity = finite(velocity.to_channels());
+        let velocity = within_reach(coast, &from, finite(velocity.to_channels()));
         let mut seconds = 0f32;
         for speed in velocity.as_ref() {
             seconds = seconds.max(coast.settle_secs(*speed, T::PRECISION));
@@ -240,8 +242,9 @@ impl<T: Animatable> Motion<T> {
     /// channel moves with the spring, to where it would have come to rest.
     /// A card thrown into a wall springs off it as a whole.
     pub fn coast_within(&mut self, velocity: T, coast: Coast, min: T, max: T, now: Duration) {
-        let velocity = T::from_channels(finite(velocity.to_channels()));
-        let from = T::from_channels(self.state(now, Read::Value).value);
+        let from = self.state(now, Read::Value).value;
+        let velocity = T::from_channels(within_reach(coast, &from, finite(velocity.to_channels())));
+        let from = T::from_channels(from);
         let mut rest = coast.rest(from, velocity).to_channels();
         let mut past = false;
         for ((place, one), other) in rest
@@ -269,8 +272,9 @@ impl<T: Animatable> Motion<T> {
     /// coast's spring and keeping its speed. A point with a channel that is
     /// not finite is skipped; with no other points it coasts.
     pub fn coast_to_nearest(&mut self, velocity: T, coast: Coast, points: &[T], now: Duration) {
-        let velocity = T::from_channels(finite(velocity.to_channels()));
-        let from = T::from_channels(self.state(now, Read::Value).value);
+        let from = self.state(now, Read::Value).value;
+        let velocity = T::from_channels(within_reach(coast, &from, finite(velocity.to_channels())));
+        let from = T::from_channels(from);
         let rest = coast.rest(from, velocity).to_channels();
         let distance = |point: &T| -> f32 {
             point
@@ -539,6 +543,17 @@ impl<T: Animatable> Motion<T> {
             }
         }
     }
+}
+
+/// `velocity` with each channel that would coast from `from` past every
+/// number as zero: there is no place that far to come to rest.
+fn within_reach<C: AsRef<[f32]> + AsMut<[f32]>>(coast: Coast, from: &C, mut velocity: C) -> C {
+    for (speed, from) in velocity.as_mut().iter_mut().zip(from.as_ref()) {
+        if !coast.rest(*from, *speed).is_finite() {
+            *speed = 0.0;
+        }
+    }
+    velocity
 }
 
 /// `value`, or `fallback` when it is not a number.
@@ -978,6 +993,30 @@ ms           value
             ms(0),
         );
         assert_eq!(card.target(), (300.0, 300.0));
+    }
+
+    #[test]
+    fn a_speed_that_would_coast_past_every_number_is_no_speed() {
+        let slow = Coast::new(Duration::from_secs(10)).expect("a positive time");
+        let mut card = Motion::at((0.0, 0.0));
+        card.coast((f32::MAX, 1_000.0), slow, ms(0));
+        assert_eq!(card.target(), (0.0, 10_000.0));
+        assert!(
+            card.settles_at()
+                .is_some_and(|at| at < Duration::from_secs(600))
+        );
+        card.coast_within(
+            (f32::MAX, 1_000.0),
+            slow,
+            (0.0, 0.0),
+            (f32::NAN, 50.0),
+            ms(0),
+        );
+        assert_eq!(card.target(), (0.0, 50.0));
+        let end = card.settles_at().expect("it settles");
+        assert_eq!(card.sample(end).value, (0.0, 50.0));
+        card.coast_to_nearest((f32::MAX, 0.0), slow, &[(0.0, 50.0)], ms(0));
+        assert_eq!(card.target(), (0.0, 50.0));
     }
 
     #[test]

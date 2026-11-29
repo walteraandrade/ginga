@@ -12,7 +12,7 @@ The engine: no dependencies, time an argument.
 
 See [A value that moves](engine/motion.md).
 
-- `pub trait Animatable: Copy { type Channels; const PRECISION: f32 = 0.001; fn to_channels(self) -> Self::Channels; fn from_channels(channels: Self::Channels) -> Self; }`: a value the engine can move, as a fixed number of `f32` channels. Implemented for `f32`, tuples of two to four `f32`, `[f32; N]` and `Color`.
+- `pub trait Animatable: Copy { type Channels: Copy + Debug + Default + PartialEq + AsRef<[f32]> + AsMut<[f32]>; const PRECISION: f32 = 0.001; fn to_channels(self) -> Self::Channels; fn from_channels(channels: Self::Channels) -> Self; }`: a value the engine can move, as a fixed number of `f32` channels, in practice `[f32; N]`. Implemented for `f32`, tuples of two to four `f32`, `[f32; N]` and `Color`.
 - `pub struct Motion<T: Animatable>`: a value on its way to a target, with no clock of its own.
   - `pub fn at(value: T) -> Self`
   - `pub fn toward(&mut self, target: T, transition: impl Into<Transition>, now: Duration) -> Sample<T>`: a new target only when it differs from the last.

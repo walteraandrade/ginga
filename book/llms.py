@@ -25,13 +25,13 @@ OUT = Path(sys.argv[1] if len(sys.argv) > 1 else BOOK / "book")
 # What each page answers, for `llms.txt`. Every page of `SUMMARY.md` has a line; the run fails otherwise.
 ABOUT_PAGE = {
     "introduction.md": "What ginga is, its two crates, and its two goals: performance first, then ease of use for AI agents.",
-    "getting-started.md": "The crates to add to Cargo.toml, and the GPUI version the adapter pins.",
+    "getting-started.md": "The lines to add to Cargo.toml, for the engine and for a GPUI app: the adapter, the GPUI it pins, and GPUI's platform, which opens the window.",
     "when-to-use.md": "When ginga fits and when it does not: what it does, its non-goals, its limits in GPUI, and the alternatives.",
     "recipes.md": "A table from what you want to do to the call that does it, and whole programs that compile.",
     "engine/motion.md": "`Motion`: a value toward a target with a spring or a tween; delays and staggers; keyframes and loops; coasting after a throw; derived values with `Map`; sequences.",
     "engine/presence.md": "`Presence`, `PresenceList` and `Slot`: things that come and go and are drawn while they leave; lists that reorder.",
     "engine/trace.md": "`Trace`: a motion written down as a table of times and values, for tests and logs.",
-    "gpui/view.md": "`ginga_gpui::Motion` in a GPUI view: the frame's clock, frame requests and reduced motion.",
+    "gpui/view.md": "`ginga_gpui::Motion` in a GPUI view: the frame's clock, frame requests and reduced motion, which the app turns on; the trait to import for each call; how unique an id must be.",
     "gpui/look.md": "`.look(id, look, transition)`: declare how a GPUI element looks (offset, opacity, size, radius, colors) and let it get there.",
     "gpui/look-moment.md": "`.hover(..)`, `.pressed(..)`, `.focused(..)`: a look while the pointer is over an element, while it is pressed, or while it has focus.",
     "gpui/ways-in-and-out.md": "`present(..)`: an element that arrives and leaves, drawn on its way out, with no field in the view.",
@@ -92,9 +92,13 @@ def about():
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
     major, minor, _ = workspace["package"]["version"].split(".")
     gpui = workspace["dependencies"]["gpui"]
+    adapter = tomllib.loads((ROOT / "crates/ginga-gpui/Cargo.toml").read_text())
+    platform = adapter["target"]['cfg(target_os = "linux")']["dev-dependencies"]["gpui_platform"]
     version = f"{major}.{minor}"
     notes = [
-        f'Add it with `ginga = "{version}"`; for GPUI, `ginga-gpui = "{version}"`, which pins `{gpui["package"]} {gpui["version"]}`: an app must use the same GPUI.',
+        f'Add it with `ginga = "{version}"`; for GPUI, `ginga-gpui = "{version}"`, which pins `{gpui["package"]} {gpui["version"]}`: an app must use the same GPUI, or the compiler says "expected `Pixels`, found `Pixels`".',
+        f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = ["x11", "wayland", "font-kit"] }}`.',
+        f'GPUI {gpui["version"].lstrip("=")} starts its reduced-motion flag off and never reads the desktop\'s setting: the app turns it on with `cx.set_reduce_motion(true)`, and the adapter follows it.',
         "Engine examples on these pages run as tests on every change; each engine recipe is a whole `main.rs`. GPUI recipes are whole gallery views that CI compiles.",
         "Check motion without a screen: `sample(now)` returns the value at any time, and `Trace::of(&motion, start, step)` writes it down as text.",
         "Until 1.0, a new minor version can change the API.",

@@ -12,4 +12,6 @@ What that costs, in key comparisons, for 1,000 items: one key inserted at the fr
 
 Still quadratic, and accepted: a reorder that sends many keys backward (a reversal), and a sync where most old keys are gone, since each missing key searches all the new items before it gives up. Both were quadratic before too.
 
+The search's inner loop runs n² times on those, so keep it to one key comparison: a first try that wrapped with `(cursor + step) % len` doubled the instructions of a reversal of 1,000 rows (a division per step), and checking that an item is unclaimed before comparing its key cost half as much again (11.9 M against 7.9 M). Two ranges, `(cursor..len).chain(0..cursor)`, and the claim checked only on a match, make it cheaper than before the cursor (7.9 M instructions a sync against 10.3 M). Bench such a change on a reversal too, not only on an insert.
+
 Each new item claims one old entry at most, so with duplicate keys (which `sync` does not support) a second copy arrives as new rather than taking the same entry twice.

@@ -366,6 +366,30 @@ fn a_change_of_look_without_a_new_name_goes_at_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_change_of_look_right_after_a_waiting_change_of_name_goes_at_once(cx: &mut TestAppContext) {
+    let menu = open(cx, Order::ChildrenFirst, Drawn::Inside);
+    menu.set(Menu::Open, cx);
+    // On the very next frame the look changes again, with the same name:
+    // the panel has heard its name, so this change does not wait.
+    menu.window
+        .update(cx, |panel, _, cx| {
+            panel.extra = 50.;
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        menu.table(150, cx),
+        "  ms  panel  row0  row1  row2
+   0     0     0     0     0
+  50    75    75    75    75
+ 100   150   150   150   150
+ 150   150   150   150   150
+"
+    );
+}
+
+#[gpui::test]
 fn a_name_set_back_midway_starts_the_schedule_again(cx: &mut TestAppContext) {
     let menu = open(cx, Order::ParentFirst, Drawn::Inside);
     menu.set(Menu::Open, cx);

@@ -3,6 +3,9 @@
 Or declare on the element how it should look, and it gets there by itself. A `Look` names any of an offset from the element's own place, an opacity, a width and height, a corner radius and colors; a value it does not name stays the element's own style. The offset moves only what is painted and where the pointer finds the element: the layout does not see it, so an `absolute` element keeps its own place and slides from there.
 
 ```rust,ignore
+use ginga_gpui::{Look, LookExt, Spring};
+use gpui::{Styled, div, rgb};
+
 let look = if self.open {
     Look::new().size(320., 200.).opacity(1.)
 } else {
@@ -33,7 +36,7 @@ let half = fill.sample(ms(50)).value.background.unwrap();
 assert!((half.red - red.red).abs() < 1e-4 && (half.alpha - 0.5).abs() < 1e-6);
 ```
 
-When the look changes, the element moves from where it is, and a spring keeps its speed. The motion is kept with the element's id, so the view needs no field for it. On its first frame the element takes its look at once; `.from(look)` makes it arrive from another one. An element that must keep its motion while it is not drawn takes a `LookState` the view owns: `.look_with(&self.card, look, transitions)`. Like `toward`, it asks for frames only while it moves. Under reduced motion it keeps its fades: the opacity and the colors keep their transitions, and the offset, the size and the radius are taken at once after their delay (`Transitions::for_reduced_motion`). To write a declared look down, keep it in a `LookState`: `self.card.inspect(cx)` hands back its engine motion and this frame's time for `Trace::of`, as `motion.inspect(cx)` does for a `ginga_gpui::Motion`, and is `None` until an element has drawn with it. A look the view already has, such as one mixed by a presence's progress (`from.mix(Look::new(), shown.progress())`), is applied as it is with `.with_look(look)`: the same mapping, with no motion and no element state.
+When the look changes, the element moves from where it is, and a spring keeps its speed. The motion is kept with the element's id, so the view needs no field for it. The id must be unique among its siblings: two elements with the same id under the same parent ids share one motion and move wrong, with no error. In a list, give each its key: `("card", card.id)`. On its first frame the element takes its look at once; `.from(look)` makes it arrive from another one. An element that must keep its motion while it is not drawn takes a `LookState` the view owns: `.look_with(&self.card, look, transitions)`. Like `toward`, it asks for frames only while it moves. Under reduced motion it keeps its fades: the opacity and the colors keep their transitions, and the offset, the size and the radius are taken at once after their delay (`Transitions::for_reduced_motion`). To write a declared look down, keep it in a `LookState`: `self.card.inspect(cx)` hands back its engine motion and this frame's time for `Trace::of`, as `motion.inspect(cx)` does for a `ginga_gpui::Motion`, and is `None` until an element has drawn with it. A look the view already has, such as one mixed by a presence's progress (`from.mix(Look::new(), shown.progress())`), is applied as it is with `.with_look(look)`: the same mapping, with no motion and no element state.
 
 In the engine the same thing is a `LookMotion`, which takes the time as an argument like a `Motion`.
 

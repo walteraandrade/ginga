@@ -3,6 +3,9 @@
 `.shared(key, transition)` says that elements in different places are one thing. When one of a key appears as another of it goes, it does not appear in its place: it travels there from where the other was, its place and its size changing together. A tab's mark slides to the next tab; a row opens into a card.
 
 ```rust,ignore
+use ginga_gpui::{SharedExt, Spring};
+use gpui::{InteractiveElement, ParentElement, Styled, div, px};
+
 // In each tab: only the selected one draws the mark.
 div().id(tab).children((tab == selected).then(|| {
     div().h(px(2.)).w_full().bg(accent).shared("tab-mark", Spring::SNAPPY)

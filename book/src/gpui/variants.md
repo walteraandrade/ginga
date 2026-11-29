@@ -3,6 +3,13 @@
 A `Variant` is a name a parent shows, such as `Closed` or `Open`, that its children follow one after another. The view keeps it and hands it by hand to the parent, with `.leads(&menu)`, and to each child, with `.follows(&menu, n)`. Each element picks its own look for the name. When the name changes, child `n` starts one step after child `n - 1`, and the parent goes before them (`Order::ParentFirst`), after them (`Order::ChildrenFirst`) or with the first one (`Order::Together`, the default).
 
 ```rust,ignore
+use std::time::Duration;
+use ginga_gpui::{Look, LookExt, Order, Spring, Variant};
+use gpui::{ParentElement, div};
+
+// `Menu` is the app's own: `#[derive(Clone, Copy, PartialEq)] enum Menu { Closed, Open }`.
+let ms = Duration::from_millis;
+
 // In the view's state:
 let menu = Variant::new(Menu::Closed).stagger(ms(40)).order(Order::ParentFirst);
 
@@ -23,6 +30,8 @@ self.menu.set(Menu::Open, cx);
 A menu that opens with the panel first and closes with the rows first gives the order with each change, with `set_in_order`; `set` keeps the one the variant was built with:
 
 ```rust,ignore
+use ginga_gpui::Order;
+
 let (name, order) = match self.menu.name() {
     Menu::Closed => (Menu::Open, Order::ParentFirst),
     Menu::Open => (Menu::Closed, Order::ChildrenFirst),

@@ -5,8 +5,16 @@ GPUI renders again the view that asks for an animation frame, and every view abo
 `ginga_gpui::Island` is that small view: a state and a function that draws it.
 
 ```rust,ignore
+use ginga_gpui::{Island, Motion, Spring};
+use gpui::{AppContext, IntoElement, ParentElement, Pixels, StyleRefinement, Styled, div, px};
+
+struct Dot {
+    x: Motion<Pixels>,
+    target: Pixels,
+}
+
 let dot = cx.new(|_| {
-    Island::new(Dot::default(), |dot, window, cx| {
+    Island::new(Dot { x: Motion::at(px(0.)), target: px(0.) }, |dot, window, cx| {
         let x = dot.x.toward(dot.target, Spring::SNAPPY, window, cx);
         div().absolute().left(x).size_2().into_any_element()
     })

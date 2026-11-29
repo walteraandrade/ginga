@@ -1,8 +1,11 @@
 # Gliding to a new place
 
-`.glides(id, transition)` makes an element travel to where layout puts it, instead of jumping there: a card in a wrapping row when one before it goes, a panel's content when a sidebar opens, a row when the one above it grows. It is drawn where it was in the frame of the move and heads for its new place, keeping its speed if the place changes again on the way.
+`.glides(id, transition)` makes an element travel to where layout puts it, instead of jumping there: a card in a wrapping row when one before it goes, a panel's content when a sidebar opens, a row when the one above it grows. It is drawn where it was in the frame of the move and heads for its new place, keeping its speed if the place changes again on the way. Its motion is kept under its id. The id must be unique among its siblings: two elements with the same id under the same parent ids share one motion and move wrong, with no error. In a list, give each its key: `("card", card.id)`.
 
 ```rust,ignore
+use ginga_gpui::{GlideExt, Spring};
+use gpui::{ParentElement, Styled, div, px};
+
 div().flex().flex_wrap().children(self.cards.iter().map(|card| {
     div().w(px(120.)).h(px(72.)).child(card.title.clone()).glides(("card", card.id), Spring::SNAPPY)
 }))

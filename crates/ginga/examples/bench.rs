@@ -25,12 +25,17 @@
 //! the case once and times nothing, and `bench --ir none`, which builds the
 //! cases and plays none, and divides the difference by the frames of a round.
 //!
+//! No case allocates while it is timed but the sync of a list, which
+//! allocates whenever what the list holds changes, as `PresenceList` may.
+//!
 //! The rounds of all the cases are interleaved and each keeps its best: the
 //! machine's other work only ever adds time, and a slow spell of the machine
 //! then falls on every case alike.
 
 use std::{
+    alloc::{GlobalAlloc, Layout, System},
     hint::black_box,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
@@ -39,14 +44,45 @@ use ginga::{
     PresenceList, Sequence, Spring, Stop, Transition, Tween,
 };
 
+/// The system's allocator, counting: `--ir` checks that a round allocates
+/// nothing unless its case says it does.
+struct Counting;
+
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+#[expect(
+    unsafe_code,
+    reason = "a counting global allocator can only be written with unsafe"
+)]
+// SAFETY: every call is forwarded unchanged to the system allocator.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Counting = Counting;
+
 /// Frames timed in each round of each case.
 const FRAMES: usize = 200_000;
 const ROUNDS: u32 = 31;
 /// One frame at 60 Hz.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
-/// A round of a case: times its frames and returns nanoseconds per frame.
-type Round = Box<dyn FnMut() -> f64>;
+/// A round of a case: the frames it plays, and what times them and returns
+/// nanoseconds per frame.
+struct Round {
+    frames: usize,
+    run: Box<dyn FnMut() -> f64>,
+}
 
 struct Case {
     name: &'static str,
@@ -54,6 +90,8 @@ struct Case {
     frames: Option<u32>,
     moving: Option<Round>,
     settled: Option<Round>,
+    /// Whether its frames allocate, as a sync of a list does.
+    allocates: bool,
 }
 
 /// Times `frame` over `times`, again and again, for one round.
@@ -68,17 +106,51 @@ fn round_of(
     times: Vec<Duration>,
     mut frame: impl FnMut(Duration) + 'static,
 ) -> Round {
-    Box::new(move || {
-        let started = Instant::now();
-        for &now in times.iter().cycle().take(frames) {
-            frame(black_box(now));
-        }
-        started.elapsed().as_nanos() as f64 / frames as f64
-    })
+    Round {
+        frames,
+        run: Box::new(move || {
+            let started = Instant::now();
+            for &now in times.iter().cycle().take(frames) {
+                frame(black_box(now));
+            }
+            started.elapsed().as_nanos() as f64 / frames as f64
+        }),
+    }
 }
 
-/// A motion from `from` to `to`, timed on the frames of its way there and on
-/// frames after it settled.
+/// A case that times `frame`. With the time its value settles at, it is timed
+/// on the frames of its way there and on frames after it settled; without,
+/// the value never settles and it is timed on frames from the start.
+fn case(
+    name: &'static str,
+    settle: Option<Duration>,
+    frame: impl FnMut(Duration) + Clone + 'static,
+) -> Case {
+    let Some(settle) = settle else {
+        return Case {
+            name,
+            frames: None,
+            moving: Some(round(frames_from(Duration::ZERO, 600), frame)),
+            settled: None,
+            allocates: false,
+        };
+    };
+    let frames = settle.as_nanos().div_ceil(FRAME.as_nanos()) as u32;
+    Case {
+        name,
+        frames: Some(frames),
+        moving: (frames > 0).then(|| round(frames_from(Duration::ZERO, frames), frame.clone())),
+        settled: Some(round(frames_from(settle, 60), frame)),
+        allocates: false,
+    }
+}
+
+/// The frames of 60 Hz from `from`, `n` of them.
+fn frames_from(from: Duration, n: u32) -> Vec<Duration> {
+    (0..n).map(|i| from + FRAME * i).collect()
+}
+
+/// A motion from `from` to `to`, reached through `toward` on every frame.
 fn motion<T: Animatable + 'static>(
     name: &'static str,
     from: T,
@@ -88,25 +160,15 @@ fn motion<T: Animatable + 'static>(
     let transition = transition.into();
     let mut motion = Motion::at(from);
     motion.set_target(to, transition, Duration::ZERO);
-    let settle = motion.settles_at().unwrap_or_default();
-    let frames = settle.as_nanos().div_ceil(FRAME.as_nanos()) as u32;
     // The motion is hidden from the optimizer, as an app's would be: what it
     // knows of one case's motion would otherwise make that case alone cheaper.
-    let frame = move |mut motion: Motion<T>| {
+    case(
+        name,
+        Some(motion.settles_at().unwrap_or_default()),
         move |now| {
             black_box(black_box(&mut motion).toward(black_box(to), transition, now));
-        }
-    };
-    Case {
-        name,
-        frames: Some(frames),
-        moving: (frames > 0)
-            .then(|| round((0..frames).map(|n| FRAME * n).collect(), frame(motion))),
-        settled: Some(round(
-            (0..60).map(|n| settle + FRAME * n).collect(),
-            frame(motion),
-        )),
-    }
+        },
+    )
 }
 
 /// A motion whose target changes every frame, so it is always moving.
@@ -119,66 +181,30 @@ fn retargeted<T: Animatable + 'static>(
     let transition = transition.into();
     let mut motion = Motion::at(from);
     let mut flip = false;
-    let frame = move |now| {
+    case(name, None, move |now| {
         flip = !flip;
         let target = if flip { to } else { from };
         black_box(black_box(&mut motion).toward(black_box(target), transition, now));
-    };
-    Case {
-        name,
-        frames: None,
-        moving: Some(round((0..600).map(|n| FRAME * n).collect(), frame)),
-        settled: None,
-    }
+    })
 }
 
 /// A frame that does nothing: what the timing loop itself costs, in every
 /// other case's numbers too.
 fn harness() -> Case {
-    Case {
-        name: "harness alone (an empty frame)",
-        frames: None,
-        moving: Some(round((0..60).map(|n| FRAME * n).collect(), |now| {
-            black_box(now);
-        })),
-        settled: None,
-    }
-}
-
-/// A case that times `frame` over `times`, moving or settled: for the
-/// calls that are not a `Motion` reached through `toward`.
-fn case(
-    name: &'static str,
-    frames: Option<u32>,
-    moving: Option<Round>,
-    settled: Option<Round>,
-) -> Case {
-    Case {
-        name,
-        frames,
-        moving,
-        settled,
-    }
-}
-
-/// The frames of 60 Hz from `from`, `n` of them.
-fn frames_from(from: Duration, n: u32) -> Vec<Duration> {
-    (0..n).map(|i| from + FRAME * i).collect()
+    case("harness alone (an empty frame)", None, |now| {
+        black_box(now);
+    })
 }
 
 /// A motion that is only sampled, as a view draws a value it does not
-/// retarget, on the frames of its way and after it settled.
+/// retarget.
 fn sampled<T: Animatable + 'static>(name: &'static str, motion: Motion<T>) -> Case {
-    let settle = motion.settles_at().unwrap_or_default();
-    let frames = settle.as_nanos().div_ceil(FRAME.as_nanos()) as u32;
-    let frame = move |now| {
-        black_box(black_box(&motion).sample(now));
-    };
     case(
         name,
-        Some(frames),
-        (frames > 0).then(|| round(frames_from(Duration::ZERO, frames), frame)),
-        Some(round(frames_from(settle, 60), frame)),
+        Some(motion.settles_at().unwrap_or_default()),
+        move |now| {
+            black_box(black_box(&motion).sample(now));
+        },
     )
 }
 
@@ -187,14 +213,9 @@ fn keyframes<T: Animatable + 'static>(name: &'static str, stops: [Stop<T>; 3]) -
     let keyframes = Keyframes::new(stops)
         .expect("the stops are in order")
         .forever();
-    case(
-        name,
-        None,
-        Some(round(frames_from(Duration::ZERO, 600), move |now| {
-            black_box(black_box(&keyframes).sample(now));
-        })),
-        None,
-    )
+    case(name, None, move |now| {
+        black_box(black_box(&keyframes).sample(now));
+    })
 }
 
 /// A look of five values, two of them colors, as an element with a declared
@@ -214,38 +235,42 @@ fn look() -> Case {
         .text_color(Color::hex(0xe8_ea_ed));
     let mut motion = LookMotion::at(from);
     motion.set_target(to, Spring::SNAPPY, Duration::ZERO);
-    let settle = motion.settles_at().unwrap_or_default();
-    let frames = settle.as_nanos().div_ceil(FRAME.as_nanos()) as u32;
-    let frame = move |mut motion: LookMotion| {
-        move |now| {
-            black_box(black_box(&mut motion).toward(black_box(to), Spring::SNAPPY, now));
-        }
-    };
     case(
         "look of 5 values, toward",
-        Some(frames),
-        Some(round(frames_from(Duration::ZERO, frames), frame(motion))),
-        Some(round(frames_from(settle, 60), frame(motion))),
+        motion.settles_at(),
+        move |now| {
+            black_box(black_box(&mut motion).toward(black_box(to), Spring::SNAPPY, now));
+        },
     )
 }
 
-/// A list of 100 placed rows, drawn once each frame.
+/// A list of 100 placed rows, drawn once each frame, on their way to places
+/// one row further down and after they got there.
 fn list_frame() -> Case {
     let fade = Tween::new(Duration::from_millis(100), Easing::Linear);
-    let in_out = InOut::new(fade, fade);
     let mut rows: PresenceList<u32, ()> = PresenceList::new();
-    rows.sync((0..100).map(|key| (key, ())), in_out, Duration::ZERO);
+    rows.sync(
+        (0..100).map(|key| (key, ())),
+        InOut::new(fade, fade),
+        Duration::ZERO,
+    );
     rows.place_all(|n, _| n as f32 * 40.0, Spring::SNAPPY, Duration::ZERO);
-    let settle = Duration::from_secs(5);
+    rows.place_all(
+        |n, _| n as f32 * 40.0 + 40.0,
+        Spring::SNAPPY,
+        Duration::ZERO,
+    );
+    // Each row travels 40 with the spring, as this motion does.
+    let mut travel = Motion::at(0.0_f32);
+    travel.set_target(40.0, Spring::SNAPPY, Duration::ZERO);
     case(
         "list of 100 placed rows, frame",
-        None,
-        None,
-        Some(round(frames_from(settle, 60), move |now| {
+        travel.settles_at(),
+        move |now| {
             for row in black_box(&mut rows).frame(now) {
                 black_box(row);
             }
-        })),
+        },
     )
 }
 
@@ -253,70 +278,70 @@ fn list_frame() -> Case {
 /// motion's.
 const SYNC_FRAMES: usize = 2_000;
 
-/// A list of 1,000 rows given one more key at the front, then the same list
-/// without it, one sync each frame. A sync allocates when what the list holds
-/// changes, so this case allocates; the others do not.
+/// A list of 1,000 rows given a new key at the front, then the same list
+/// without it, one sync each frame. The frames are far enough apart that the
+/// key is let go before it comes back, so each key at the front is new to the
+/// list. A sync allocates when what the list holds changes, so this case
+/// allocates; the others do not.
 fn list_sync() -> Case {
     let fade = Tween::new(Duration::from_millis(100), Easing::Linear);
     let in_out = InOut::new(fade, fade);
     let mut rows: PresenceList<u32, ()> = PresenceList::new();
     rows.sync((1..=1_000).map(|key| (key, ())), in_out, Duration::ZERO);
     let mut front = false;
-    case(
-        "list of 1,000 rows, sync at front",
-        None,
-        Some(round_of(
+    // The list's own clock, which only goes forward, unlike a round's times
+    // that start over.
+    let mut clock = Duration::ZERO;
+    Case {
+        name: "list of 1,000 rows, sync at front",
+        frames: None,
+        moving: Some(round_of(
             SYNC_FRAMES,
             frames_from(Duration::ZERO, 60),
             move |now| {
+                black_box(now);
+                clock += Duration::from_millis(200);
                 front = !front;
                 let first = u32::from(!front);
-                black_box(&mut rows).sync((first..=1_000).map(|key| (key, ())), in_out, now);
+                black_box(&mut rows).sync((first..=1_000).map(|key| (key, ())), in_out, clock);
             },
         )),
-        None,
-    )
+        settled: None,
+        allocates: true,
+    }
 }
 
 /// Three steps of a sequence set on three motions, as an app does when a
-/// sequence starts: the cost is at the start, not per frame.
+/// sequence starts: the cost is at the start. The frames after it are the
+/// tweens' own, timed above.
 fn sequence() -> Case {
     let mut motions = [Motion::at(0.0_f32); 3];
     let tween = Tween::new(Duration::from_millis(200), Easing::Out);
     let mut flip = false;
-    case(
-        "sequence of 3 tweens, set",
-        None,
-        Some(round(frames_from(Duration::ZERO, 60), move |now| {
-            flip = !flip;
-            let to = if flip { 100.0 } else { 0.0 };
-            let mut sequence = Sequence::starting_at(now);
-            for motion in black_box(&mut motions) {
-                sequence.then(motion, to, tween);
-            }
-            black_box(sequence.settles_at());
-        })),
-        None,
-    )
+    case("sequence of 3 tweens, set", None, move |now| {
+        flip = !flip;
+        let to = if flip { 100.0 } else { 0.0 };
+        let mut sequence = Sequence::starting_at(now);
+        for motion in black_box(&mut motions) {
+            sequence.then(motion, to, tween);
+        }
+        black_box(sequence.settles_at());
+    })
 }
 
-/// A motion read through a map of three stops' worth: from a number to a
-/// color.
+/// A motion read through a map from a number to a color.
 fn mapped() -> Case {
     let map = Map::new(0.0, 1.0, Color::hex(0x10_10_10), Color::hex(0x3b_6e_f5))
         .expect("the ends differ");
     let mut motion = Motion::at(0.0_f32);
-    let tween = Tween::new(Duration::from_millis(560), Easing::Out);
-    motion.set_target(1.0, tween, Duration::ZERO);
-    let frames = 560_000_000_u128.div_ceil(FRAME.as_nanos()) as u32;
-    case(
-        "map to a color, sample",
-        Some(frames),
-        Some(round(frames_from(Duration::ZERO, frames), move |now| {
-            black_box(map.of(black_box(&motion)).sample(now));
-        })),
-        None,
-    )
+    motion.set_target(
+        1.0,
+        Tween::new(Duration::from_millis(560), Easing::Out),
+        Duration::ZERO,
+    );
+    case("map to a color, sample", motion.settles_at(), move |now| {
+        black_box(map.of(black_box(&motion)).sample(now));
+    })
 }
 
 /// Every case of the bench, in the order they print.
@@ -411,24 +436,31 @@ fn main() {
     if args.next().as_deref() == Some("--ir") {
         // One round of one case, untimed, for cachegrind: see the doc above.
         let name = args.next().unwrap_or_default();
-        let moving = args.next().as_deref() != Some("settled");
-        if let Some(case) = cases.iter_mut().find(|case| case.name == name) {
-            let round = if moving {
-                &mut case.moving
-            } else {
-                &mut case.settled
-            };
-            let round = round.as_mut().expect("the case times that");
-            black_box(round());
-        } else if name != "none" {
-            panic!("no case named {name:?}");
+        if name == "none" {
+            println!("1");
+            return;
         }
-        let frames = if name == "list of 1,000 rows, sync at front" {
-            SYNC_FRAMES
-        } else {
-            FRAMES
+        let which = args.next().unwrap_or_default();
+        let case = cases
+            .iter_mut()
+            .find(|case| case.name == name)
+            .unwrap_or_else(|| panic!("no case named {name:?}"));
+        let round = match which.as_str() {
+            "moving" => &mut case.moving,
+            "settled" => &mut case.settled,
+            _ => panic!("{which:?} is not a round: use moving or settled"),
         };
-        println!("{frames}");
+        let round = round
+            .as_mut()
+            .unwrap_or_else(|| panic!("{name:?} has no {which} round"));
+        let before = ALLOCATIONS.load(Ordering::Relaxed);
+        black_box((round.run)());
+        let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+        assert!(
+            case.allocates || allocations == 0,
+            "{name:?} allocated {allocations} times while it was timed"
+        );
+        println!("{}", round.frames);
         return;
     }
     // Each case's best time, moving and settled; `None` for what it doesn't time.
@@ -437,7 +469,7 @@ fn main() {
         for (case, best) in cases.iter_mut().zip(&mut best) {
             for (round, best) in [&mut case.moving, &mut case.settled].into_iter().zip(best) {
                 if let Some(round) = round {
-                    let ns = round();
+                    let ns = (round.run)();
                     *best = Some(best.map_or(ns, |old| old.min(ns)));
                 }
             }

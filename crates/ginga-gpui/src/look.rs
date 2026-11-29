@@ -92,7 +92,10 @@ impl<E: Styled + IntoElement + 'static> LookExt for E {}
 /// The motion of an element's look, owned by a view, for an element that
 /// must keep its motion while it is not drawn.
 ///
-/// Clones share one motion.
+/// Clones share one motion. One state belongs to one element: two looks
+/// kept in the same state each set its motion every frame, and never settle.
+/// Anything else may read it, with [`inspect`](Self::inspect), a child laid
+/// out inside the element included.
 #[derive(Debug, Clone, Default)]
 pub struct LookState(Rc<RefCell<Option<Moving>>>);
 
@@ -716,9 +719,8 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
                 let (look, moving, held) = self.frame(taken, window, cx);
                 let gestures = moving.gestures.clone();
                 // Back in the state before the children are laid out, and
-                // only then: a child that reads it sees this frame's motion,
-                // and a child that writes it keeps its write. Not borrowed
-                // meanwhile.
+                // only then: a child that reads it sees this frame's motion.
+                // Not borrowed meanwhile.
                 *state.0.borrow_mut() = Some(moving);
                 self.held = held;
                 self.lay_out_children(look, gestures, window, cx)

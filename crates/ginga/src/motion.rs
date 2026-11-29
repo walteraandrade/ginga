@@ -184,21 +184,19 @@ impl<T: Animatable> Motion<T> {
             Transition::Tween(tween) => tween.duration.is_zero(),
         };
         self.drive = match transition {
-            _ if jumps && delay.is_zero() => Drive::Rest { ended: None },
-            _ if jumps => self.tween(Tween::new(Duration::ZERO, Easing::Linear), &state, start),
-            Transition::Spring(spring) => self.spring(spring, &state, start),
-            Transition::Tween(tween) => self.tween(tween, &state, start),
-            Transition::Instant => Drive::Rest { ended: None },
+            _ if jumps && delay.is_zero() => Drive::Rest { ended: Some(now) },
+            _ if jumps => self.tween(
+                Tween::new(Duration::ZERO, Easing::Linear),
+                &state,
+                start,
+                now,
+            ),
+            Transition::Spring(spring) => self
+                .spring(spring, &state, start)
+                .unwrap_or(Drive::Rest { ended: Some(now) }),
+            Transition::Tween(tween) => self.tween(tween, &state, start, now),
+            Transition::Instant => Drive::Rest { ended: Some(now) },
         };
-        self.note_rest(now);
-    }
-
-    /// Notes that the value rested on its new target at once, if it did, so
-    /// that [`settles_at`](Self::settles_at) says when that move ended.
-    fn note_rest(&mut self, now: Duration) {
-        if let Drive::Rest { ended } = &mut self.drive {
-            *ended = Some(now);
-        }
     }
 
     /// Lets the value go at `now` with `velocity`, in units per second: it
@@ -235,9 +233,8 @@ impl<T: Animatable> Motion<T> {
                     .saturating_add(Duration::try_from_secs_f32(seconds).unwrap_or(Duration::MAX)),
             }
         } else {
-            Drive::Rest { ended: None }
+            Drive::Rest { ended: Some(now) }
         };
-        self.note_rest(now);
     }
 
     /// As [`coast`](Self::coast), but it comes to rest with every channel
@@ -318,11 +315,11 @@ impl<T: Animatable> Motion<T> {
         // A spring with no response moves the value there at once. A let-go
         // happens now, so a delay on the coast's spring is not waited for.
         self.drive = if spring.is_instant() {
-            Drive::Rest { ended: None }
+            Drive::Rest { ended: Some(now) }
         } else {
             self.spring(spring, &state, now)
+                .unwrap_or(Drive::Rest { ended: Some(now) })
         };
-        self.note_rest(now);
     }
 
     /// Puts the value at `value`, at rest, with no motion.
@@ -375,12 +372,16 @@ impl<T: Animatable> Motion<T> {
         }
     }
 
+    /// A spring from `state` that starts at `now`, or `None` if the value is
+    /// on its target already. A spring returns `None` and a tween takes `set`
+    /// for its rest: of the ways measured, these two cost a change of course
+    /// the fewest instructions.
     fn spring(
         &self,
         spring: Spring,
         state: &State<T::Channels>,
         now: Duration,
-    ) -> Drive<T::Channels> {
+    ) -> Option<Drive<T::Channels>> {
         let mut offset = state.value;
         let mut seconds = 0f32;
         for ((left, speed), target) in offset
@@ -393,25 +394,33 @@ impl<T: Animatable> Motion<T> {
             seconds = seconds.max(spring.settle_secs(*left, *speed, T::PRECISION));
         }
         if seconds <= 0.0 {
-            return Drive::Rest { ended: None };
+            return None;
         }
         let shape = spring.shape();
         let mut coefficient = offset;
         for (folded, speed) in coefficient.as_mut().iter_mut().zip(state.velocity.as_ref()) {
             *folded = shape.coefficient(*folded, *speed);
         }
-        Drive::Spring {
+        Some(Drive::Spring {
             shape,
             start: now,
             offset,
             coefficient,
             settle: now.saturating_add(Duration::from_secs_f32(seconds)),
-        }
+        })
     }
 
-    fn tween(&self, tween: Tween, state: &State<T::Channels>, now: Duration) -> Drive<T::Channels> {
+    /// A tween from `state` that starts at `now`, or, if the value is on its
+    /// target already, a rest that ended at `set`, when the target was set.
+    fn tween(
+        &self,
+        tween: Tween,
+        state: &State<T::Channels>,
+        now: Duration,
+        set: Duration,
+    ) -> Drive<T::Channels> {
         if state.value == self.target {
-            return Drive::Rest { ended: None };
+            return Drive::Rest { ended: Some(set) };
         }
         Drive::Tween {
             from: state.value,

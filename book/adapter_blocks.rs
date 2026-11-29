@@ -1,12 +1,30 @@
 // Which blocks of a page `build.rs` leaves out. Included by `build.rs`, and by
 // `lib.rs`, whose tests check it.
 
-/// Where the GPUI examples are compiled: a block that only includes files from here is the adapter's.
-const ADAPTER_DIR: &str = "crates/ginga-gpui/";
+/// The folders whose files the adapter compiles: its book examples, which
+/// `tests/book/main.rs` declares, and its gallery, which `examples/gallery/main.rs`
+/// declares; a test there fails on a file no `mod` reaches. A block made only of
+/// includes from these is the adapter's.
+const COMPILED_DIRS: [&str; 2] = [
+    "crates/ginga-gpui/tests/book/",
+    "crates/ginga-gpui/examples/gallery/",
+];
 
-/// The page without its blocks that only include the adapter's files, each
-/// left as as many empty lines, so an example keeps its line. A block marked
-/// `ignore` fails the build: it would never be compiled.
+/// Whether `line` is one `{{#include path}}` of a file the adapter compiles,
+/// with nothing else on the line.
+fn includes_a_compiled_file(line: &str) -> bool {
+    line.trim()
+        .strip_prefix("{{#include ")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .is_some_and(|target| {
+            !target.contains(|c: char| c.is_whitespace() || c == '}' || c == '{')
+                && COMPILED_DIRS.iter().any(|dir| target.contains(dir))
+        })
+}
+
+/// The page without its blocks that only include files the adapter compiles,
+/// each left as as many empty lines, so an example keeps its line. A block
+/// marked `ignore` fails the build: it would never be compiled.
 fn without_adapter_blocks(page: &str, text: &str) -> String {
     let mut kept = String::new();
     let mut lines = text.lines();
@@ -26,8 +44,9 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
                 .split(|c: char| c == ',' || c.is_whitespace())
                 .any(|word| word == "ignore"),
             "{page} has an `ignore` block, which no test compiles: write an engine example \
-             as a `rust` block, or include a GPUI one from a file in {ADAPTER_DIR} with \
-             `{{{{#include file:anchor}}}}`"
+             as a `rust` block, or include a GPUI one from a file in {} with \
+             `{{{{#include file:anchor}}}}`",
+            COMPILED_DIRS[0]
         );
         let mut block = vec![line];
         let mut closed = false;
@@ -43,11 +62,11 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
             "{page} has a code block that is never closed: end it with a line of ```"
         );
         let body = &block[1..block.len() - 1];
-        let adapters = body
-            .iter()
-            .filter(|line| !line.trim().is_empty())
-            .all(|line| line.trim_start().starts_with("{{#include ") && line.contains(ADAPTER_DIR));
-        let dropped = adapters && body.iter().any(|line| !line.trim().is_empty());
+        let dropped = body.iter().any(|line| !line.trim().is_empty())
+            && body
+                .iter()
+                .filter(|line| !line.trim().is_empty())
+                .all(|line| includes_a_compiled_file(line));
         for line in block {
             if !dropped {
                 kept.push_str(line);

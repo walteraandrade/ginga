@@ -33,6 +33,24 @@ mod adapter_blocks {
     }
 
     #[test]
+    fn a_block_that_includes_the_gallery_is_left_out() {
+        let page = "```rust\n{{#include ../../crates/ginga-gpui/examples/gallery/look.rs}}\n```\n";
+        assert_eq!(without_adapter_blocks("recipes.md", page), "\n\n\n");
+    }
+
+    #[test]
+    fn an_include_with_code_after_it_on_its_line_is_kept() {
+        let page = format!("```rust\n{LOOK} broken();\n```\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), page);
+    }
+
+    #[test]
+    fn an_include_from_a_folder_the_adapter_does_not_compile_is_kept() {
+        let page = "```rust\n{{#include ../../crates/ginga-gpui/src/lib.rs}}\n```\n";
+        assert_eq!(without_adapter_blocks("look.md", page), page);
+    }
+
+    #[test]
     fn a_block_that_mixes_an_include_with_code_is_kept() {
         let page = format!("```rust\n{LOOK}\nlet more = 1;\n```\n");
         assert_eq!(without_adapter_blocks("look.md", &page), page);

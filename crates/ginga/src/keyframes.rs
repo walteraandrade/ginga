@@ -112,7 +112,6 @@ pub struct Keyframes<T: Animatable, const N: usize> {
     stops: [StopWithChannels<T>; N],
     rounds: Rounds,
     mirrored: bool,
-    pause: Duration,
     /// A round and the pause after it, worked out when either is set.
     period: Duration,
     start: Duration,
@@ -150,7 +149,6 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             }),
             rounds: Rounds::Times(1),
             mirrored: false,
-            pause: Duration::ZERO,
             period: round,
             start: Duration::ZERO,
             behind: Duration::ZERO,
@@ -183,7 +181,6 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     /// Holds still for `pause` between one round and the next.
     #[must_use]
     pub const fn pause(mut self, pause: Duration) -> Self {
-        self.pause = pause;
         self.period = self.round_length().saturating_add(pause);
         self
     }
@@ -282,12 +279,13 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         if rounds == 0 {
             return Some(self.start);
         }
-        let pauses = self.pause.checked_mul(rounds.saturating_sub(1));
+        // Every round but the last is followed by its pause. A period that
+        // saturated is one round and pause past `Duration::MAX`: with a
+        // second round the sum overflows too, and with one it is not read.
         let played = self
-            .round_length()
-            .checked_mul(rounds)
-            .zip(pauses)
-            .and_then(|(rounds, pauses)| rounds.checked_add(pauses));
+            .period
+            .checked_mul(rounds - 1)
+            .and_then(|periods| periods.checked_add(self.round_length()));
         let rounds_start = self.start.saturating_add(self.behind);
         Some(played.map_or(Duration::MAX, |played| rounds_start.saturating_add(played)))
     }
@@ -737,6 +735,26 @@ ms           value
             50.0,
             "held in the long pause"
         );
+    }
+
+    #[test]
+    fn rounds_and_pauses_near_the_longest_duration_settle_exactly_or_saturate() {
+        let short_of_max = |by| Duration::MAX.saturating_sub(by);
+        // One round reads no pause, however long.
+        let once = up_and_half_back().pause(Duration::MAX);
+        assert_eq!(once.settles_at(), Some(ms(200)));
+        assert!(once.sample(ms(200)).settled);
+        // Two rounds that just fit settle exactly.
+        let fits = up_and_half_back().times(2).pause(short_of_max(ms(1000)));
+        assert_eq!(fits.settles_at(), Some(short_of_max(ms(600))));
+        // One nanosecond more than fits, and the end saturates.
+        let over = up_and_half_back()
+            .times(2)
+            .pause(short_of_max(Duration::from_nanos(399_999_999)));
+        assert_eq!(over.settles_at(), Some(Duration::MAX));
+        // A round and its pause past the longest duration, twice.
+        let past = up_and_half_back().times(2).pause(Duration::MAX);
+        assert_eq!(past.settles_at(), Some(Duration::MAX));
     }
 
     #[test]

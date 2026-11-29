@@ -38,7 +38,6 @@ struct Page {
 
 impl Render for Page {
     #[rustfmt::skip]
-    #[expect(clippy::float_cmp, reason = "a settled motion is exactly on its target")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let target = 0.;
 // ANCHOR: scroll

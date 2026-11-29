@@ -23,9 +23,9 @@ impl<T> Stop<T> {
     }
 }
 
-/// A stop as keyframes keep it, with its value's channels.
+/// A stop with its value's channels, as keyframes keep it.
 #[derive(Debug, Clone, Copy)]
-struct Kept<T: Animatable> {
+struct StopWithChannels<T: Animatable> {
     stop: Stop<T>,
     channels: T::Channels,
 }
@@ -109,7 +109,7 @@ enum Rounds {
 pub struct Keyframes<T: Animatable, const N: usize> {
     /// Each stop with its value's channels, worked out once: a color's
     /// are not cheap.
-    stops: [Kept<T>; N],
+    stops: [StopWithChannels<T>; N],
     rounds: Rounds,
     mirrored: bool,
     pause: Duration,
@@ -144,7 +144,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         }
         let round = stops[N - 1].at;
         Ok(Self {
-            stops: stops.map(|stop| Kept {
+            stops: stops.map(|stop| StopWithChannels {
                 channels: stop.value.to_channels(),
                 stop,
             }),
@@ -357,7 +357,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         let to = self
             .stops
             .iter()
-            .position(|kept| kept.stop.at >= at)
+            .position(|each| each.stop.at >= at)
             .unwrap_or(N - 1);
         if to == 0 {
             return self.stops[0].stop.value;

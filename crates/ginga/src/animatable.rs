@@ -34,6 +34,34 @@ pub trait Animatable: Copy {
     ///
     /// It is in the value's own units. The default suits values in `0.0..=1.0`;
     /// a value in pixels stops sooner, and asks for fewer frames, with `0.1`.
+    ///
+    /// It must be a finite number more than zero. Any other does not build:
+    /// at zero a motion would never come close enough to stop, and below
+    /// zero it would stop before it moved. The check is made where a motion
+    /// of the type is first built, so `cargo build` and `cargo test` report
+    /// it, and `cargo check` does not.
+    ///
+    /// ```compile_fail,E0080
+    /// use ginga::{Animatable, Motion};
+    ///
+    /// #[derive(Clone, Copy)]
+    /// struct Exact(f32);
+    ///
+    /// impl Animatable for Exact {
+    ///     type Channels = [f32; 1];
+    ///     const PRECISION: f32 = 0.0; // never close enough to stop
+    ///
+    ///     fn to_channels(self) -> [f32; 1] {
+    ///         [self.0]
+    ///     }
+    ///
+    ///     fn from_channels([value]: [f32; 1]) -> Self {
+    ///         Self(value)
+    ///     }
+    /// }
+    ///
+    /// let _ = Motion::at(Exact(0.0)); // error: PRECISION must be more than zero
+    /// ```
     const PRECISION: f32 = 0.001;
 
     /// Splits the value into its channels.
@@ -105,3 +133,58 @@ where
         channels
     }
 }
+
+/// The built-in types build a motion, and a precision below zero, infinite
+/// or not a number does not.
+///
+/// ```
+/// use ginga::{Color, Motion};
+///
+/// let _ = Motion::at(0.0);
+/// let _ = Motion::at((0.0, 0.0));
+/// let _ = Motion::at((0.0, 0.0, 0.0));
+/// let _ = Motion::at((0.0, 0.0, 0.0, 0.0));
+/// let _ = Motion::at([0.0; 5]);
+/// let _ = Motion::at(Color::hex(0x00_00_00));
+/// ```
+///
+/// ```compile_fail,E0080
+/// # use ginga::{Animatable, Motion};
+/// # #[derive(Clone, Copy)]
+/// # struct Bad(f32);
+/// # impl Animatable for Bad {
+/// #     type Channels = [f32; 1];
+/// const PRECISION: f32 = -1.0;
+/// #     fn to_channels(self) -> [f32; 1] { [self.0] }
+/// #     fn from_channels([value]: [f32; 1]) -> Self { Self(value) }
+/// # }
+/// # let _ = Motion::at(Bad(0.0));
+/// ```
+///
+/// ```compile_fail,E0080
+/// # use ginga::{Animatable, Motion};
+/// # #[derive(Clone, Copy)]
+/// # struct Bad(f32);
+/// # impl Animatable for Bad {
+/// #     type Channels = [f32; 1];
+/// const PRECISION: f32 = f32::INFINITY;
+/// #     fn to_channels(self) -> [f32; 1] { [self.0] }
+/// #     fn from_channels([value]: [f32; 1]) -> Self { Self(value) }
+/// # }
+/// # let _ = Motion::at(Bad(0.0));
+/// ```
+///
+/// ```compile_fail,E0080
+/// # use ginga::{Animatable, Motion};
+/// # #[derive(Clone, Copy)]
+/// # struct Bad(f32);
+/// # impl Animatable for Bad {
+/// #     type Channels = [f32; 1];
+/// const PRECISION: f32 = f32::NAN;
+/// #     fn to_channels(self) -> [f32; 1] { [self.0] }
+/// #     fn from_channels([value]: [f32; 1]) -> Self { Self(value) }
+/// # }
+/// # let _ = Motion::at(Bad(0.0));
+/// ```
+#[cfg(doctest)]
+pub struct PrecisionChecks;

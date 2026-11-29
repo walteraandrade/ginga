@@ -97,8 +97,19 @@ enum Read {
 
 impl<T: Animatable> Motion<T> {
     /// A value at rest.
+    ///
+    /// Every motion starts here, so this is where a type's
+    /// [`PRECISION`](Animatable::PRECISION) is checked: one that is not a
+    /// finite number more than zero does not build.
     #[must_use]
     pub fn at(value: T) -> Self {
+        const {
+            assert!(
+                T::PRECISION > 0.0 && T::PRECISION < f32::INFINITY,
+                "Animatable::PRECISION must be a finite number more than zero: \
+                 use 0.001 for values in 0..=1, or 0.1 for pixels"
+            );
+        }
         Self {
             goal: value,
             target: value.to_channels(),

@@ -363,11 +363,38 @@ def pages():
             yield section, link.group(1), link.group(2)
 
 
+ANCHOR_LINE = re.compile(r"ANCHOR(?:_END)?:\s*([\w-]+)")
+
+
+def included(page, target):
+    """What `{{#include target}}` puts in the page, as mdBook does: the whole file, or with
+    `file:anchor` the lines between `ANCHOR: anchor` and `ANCHOR_END: anchor`, without the
+    lines that mark an anchor."""
+    file, _, anchor = target.partition(":")
+    text = (SRC / page).parent.joinpath(file).read_text()
+    if not anchor:
+        return text.rstrip("\n")
+    if not re.fullmatch(r"[\w-]+", anchor):
+        sys.exit(f"{page}: {{{{#include {target}}}}} is not a file or a file and an anchor")
+    lines, inside = [], None
+    for line in text.splitlines():
+        mark = ANCHOR_LINE.search(line)
+        if mark and mark.group(1) == anchor:
+            inside = "ANCHOR_END" not in line
+            if not inside:
+                break
+        elif inside and not mark:
+            lines.append(line)
+    if inside is not False:
+        sys.exit(f"{page}: {file} has no `ANCHOR: {anchor}` closed by `ANCHOR_END: {anchor}`")
+    return "\n".join(lines)
+
+
 def as_shown(page):
     """The page as mdBook shows it: includes expanded, the lines rustdoc hides shown."""
     text = re.sub(
         r"\{\{#include ([^}\s]+)\}\}",
-        lambda m: (SRC / page).parent.joinpath(m.group(1)).read_text().rstrip("\n"),
+        lambda m: included(page, m.group(1)),
         (SRC / page).read_text(),
     )
     out, rust = [], False

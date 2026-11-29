@@ -142,8 +142,8 @@ def about():
     gpui, platform = pin()
     version = f"{major}.{minor}"
     notes = [
-        f'Add it with `ginga = "{version}"`; for GPUI, `ginga-gpui = "{version}"`, which pins `{gpui["package"]} {gpui["version"]}`: an app must use the same GPUI, or the compiler says "expected `Pixels`, found `Pixels`".',
-        f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = {json.dumps(platform["features"])} }}`.',
+        f'Add the engine with `ginga = "{version}"`.',
+        f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = {json.dumps(platform["features"])} }}`. The adapter pins this GPUI: an app must use the same one, or the compiler says "expected `Pixels`, found `Pixels`".',
         f'GPUI {gpui["version"].lstrip("=")} starts its reduced-motion flag off and never reads the desktop\'s setting: the app turns it on with `cx.set_reduce_motion(true)`, and the adapter follows it.',
         "Engine examples on these pages run as tests on every change; each engine recipe is a whole `main.rs`. GPUI recipes are whole gallery views that CI compiles.",
         "Check motion without a screen: `sample(now)` returns the value at any time, and `Trace::of(&motion, start, step)` writes it down as text.",

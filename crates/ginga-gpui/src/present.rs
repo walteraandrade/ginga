@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::{
     Clock,
+    cover::{CoverExt, Covered},
     look::{LookExt, WithLook},
     reduced,
 };
@@ -150,16 +151,16 @@ impl<T: PartialEq + 'static> Present<T> {
     /// One content as it is drawn this frame: in a box of its own, kept by
     /// the content's number so what it holds lasts while it swaps, with the
     /// look of where it is, and covered while it leaves. What a swap sends
-    /// away lies at the top left, out of the layout. `focus` is tracked on
-    /// content that leaves.
+    /// away lies at the top left, out of the layout. The cover takes the
+    /// focus from content that leaves, once the frame that draws it so is
+    /// drawn.
     fn drawn(
         &self,
         shown: &Shown<'_, Numbered<T>>,
         swapped_out: bool,
         came_back: Option<u64>,
-        focus: Option<FocusHandle>,
         ways: &Ways,
-    ) -> WithLook<gpui::Stateful<gpui::Div>> {
+    ) -> WithLook<Covered<gpui::Stateful<gpui::Div>>> {
         let coming_back = came_back == Some(shown.content.number);
         let (arrive_from, leave_to) = (ways.arrive_from, ways.leave_to);
         let look = match shown.phase {
@@ -180,18 +181,7 @@ impl<T: PartialEq + 'static> Present<T> {
         if swapped_out {
             drawn = drawn.absolute().top_0().left_0();
         }
-        if shown.phase == Phase::Exiting {
-            // Over the content, it takes the pointer, so what leaves takes
-            // no clicks and gets no focus from one.
-            if !swapped_out {
-                drawn = drawn.relative();
-            }
-            drawn = drawn.child(div().absolute().inset_0().occlude());
-        }
-        if let Some(focus) = focus {
-            drawn = drawn.track_focus(&focus);
-        }
-        drawn.with_look(look)
+        shown.cover(drawn).with_look(look)
     }
 }
 
@@ -265,9 +255,6 @@ struct Kept<T> {
     /// The content that turned around on its way out: it comes back from
     /// the look it was leaving to.
     came_back: Option<u64>,
-    /// A focus handle for each content on its way out, to tell whether the
-    /// focus is inside it.
-    focus: Vec<(u64, FocusHandle)>,
     /// Marks the element, around every content, without taking a click: on
     /// the frame after content is gone, it says whether the focus was in it.
     mark: FocusHandle,
@@ -337,7 +324,6 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                 clock: Clock::default(),
                 next: 0,
                 came_back: None,
-                focus: Vec::new(),
                 mark: cx.focus_handle(),
             });
             kept.slot.set_swap(self.swap);
@@ -361,41 +347,9 @@ impl<T: PartialEq + 'static> Element for Present<T> {
             {
                 kept.came_back = None;
             }
-            // While it leaves, the focus is taken from inside it.
-            let leaving: Vec<u64> = [&first, &second, &here]
-                .into_iter()
-                .flatten()
-                .filter(|shown| shown.phase == Phase::Exiting)
-                .map(|shown| shown.content.number)
-                .collect();
-            kept.focus.retain(|(number, _)| leaving.contains(number));
-            for number in &leaving {
-                if !kept.focus.iter().any(|(held, _)| held == number) {
-                    kept.focus.push((*number, cx.focus_handle()));
-                }
-            }
-            if kept
-                .focus
-                .iter()
-                .any(|(_, focus)| focus.contains_focused(window, cx))
-            {
-                window.defer(cx, Window::blur);
-            }
             let came_back = kept.came_back;
-            let focus = |number: u64| {
-                kept.focus
-                    .iter()
-                    .find(|(held, _)| *held == number)
-                    .map(|(_, focus)| focus.clone())
-            };
             let drawn = |shown: &Shown<'_, Numbered<T>>, swapped_out: bool| {
-                self.drawn(
-                    shown,
-                    swapped_out,
-                    came_back,
-                    focus(shown.content.number),
-                    &ways,
-                )
+                self.drawn(shown, swapped_out, came_back, &ways)
             };
             let leaving = [first, second]
                 .into_iter()

@@ -172,13 +172,42 @@ def declared(items):
     return names
 
 
+RUST_NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'', re.S)
+
+
+def code_only(source):
+    """Rust source with its comments gone, its string and character literals empty, and its
+    `#[cfg(test)]` items left out, so what is read is code that ships; lines are kept."""
+    def blank(match):
+        text = match.group(0)
+        keep = "\n" * text.count("\n")
+        return keep if text.startswith("/") else text[0] + keep + text[-1] if text[0] in "\"'" else '""' + keep
+    source = RUST_NOISE.sub(blank, source)
+    while test := re.search(r"#\[cfg\(test\)\]", source):
+        end = scan_to(source, test.end(), "{;")
+        if end < len(source) and source[end] == "{":
+            end = scan_to(source, end + 1, "}")
+        source = source[:test.start()] + "\n" * source.count("\n", test.start(), end) + source[end + 1:]
+    return source
+
+
+def scan_to(source, start, stops):
+    """Where the first of `stops` after `start` is, outside brackets and braces opened after
+    `start`; the source's length when there is none."""
+    depth = 0
+    for end in range(start, len(source)):
+        char = source[end]
+        if not depth and char in stops:
+            return end
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(char, 0)
+    return len(source)
+
+
 def root_items(crate):
     """The names at a crate's root, read from its `lib.rs`: its `pub use` leaves and its own `pub`
     items. rustfmt (`cargo fmt --check` in CI) starts every root item at the line's start, and
     indents everything nested in one."""
-    source = CRATE_ROOTS[crate].read_text()
-    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
-    source = re.sub(r"//.*", "", source)
+    source = code_only(CRATE_ROOTS[crate].read_text())
     items = [m.group(0) for m in re.finditer(r"^pub\s+use\b[^;]*;|^pub\b.*", source, re.M)]
     return declared(items)
 
@@ -197,12 +226,9 @@ def source_signatures():
     """Every `pub fn` and `pub const fn` of the crates' sources, up to its body."""
     found = set()
     for path in sorted(ROOT.glob("crates/*/src/**/*.rs")):
-        source = re.sub(r"//.*", "", path.read_text())
+        source = code_only(path.read_text())
         for match in re.finditer(r"\bpub\s+(?:const\s+)?fn\b", source):
-            end, depth = match.end(), 0
-            while depth or source[end] not in "{;":  # a `;` in `[T; N]` is not the end
-                depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(source[end], 0)
-                end += 1
+            end = scan_to(source, match.end(), "{;")  # a `;` in `[T; N]` is not the end
             found.add(signature(source[match.start():end]))
     return found
 

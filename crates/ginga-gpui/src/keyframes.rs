@@ -10,6 +10,8 @@ use crate::{Animate, Clock};
 /// Keyframes owned by a view: a value through several stops, which can repeat.
 ///
 /// ```ignore
+/// let ms = Duration::from_millis;
+///
 /// // Built once, with the view:
 /// let breath = Keyframes::new([
 ///     Stop::new(ms(0), 0.6, Easing::Linear),
@@ -17,7 +19,7 @@ use crate::{Animate, Clock};
 /// ])?
 /// .forever()
 /// .mirrored()
-/// .at_most_every(Duration::from_millis(33));
+/// .at_most_every(ms(33));
 ///
 /// // While rendering:
 /// let opacity = self.breath.frame(window, cx);

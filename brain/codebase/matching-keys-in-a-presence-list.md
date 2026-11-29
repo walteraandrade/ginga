@@ -1,0 +1,15 @@
+# Matching keys in a presence list
+
+`PresenceList::sync` has only `K: PartialEq` to go on, by choice: an app's keys need no `Hash` or `Ord`, and adding a bound breaks every app whose key lacks it. So it cannot look a key up; it searches.
+
+How it stays fast without a lookup (#106):
+
+- The unchanged front is walked first, one comparison per item. A sync of the same keys stops there and allocates nothing.
+- From the first change, `match_keys` makes one pass over the old entries. Each searches the new items from just after the last match, wrapping around, and the answer serves both questions: does this entry stay, and where is this item's entry. The loop that puts items back compares no keys.
+- `Old` keeps two marks that only move forward: where the next entry that stays is, and how far entries that leave have been put back. Neither rescans what it passed.
+
+What that costs, in key comparisons, for 1,000 items: one key inserted at the front 1,002 (503,501 before), one removed from the middle 1,499 (126,250), one appended 1,000. The test `a_change_in_one_place_compares_keys_a_number_of_times_linear_in_the_length` counts them with a key that counts its own `eq`.
+
+Still quadratic, and accepted: a reorder that sends many keys backward (a reversal), and a sync where most old keys are gone, since each missing key searches all the new items before it gives up. Both were quadratic before too.
+
+Each new item claims one old entry at most, so with duplicate keys (which `sync` does not support) a second copy arrives as new rather than taking the same entry twice.

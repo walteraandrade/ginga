@@ -73,6 +73,7 @@ impl<E: IntoElement + 'static> GlideExt for E {}
 /// place there, so it does not see the view move, and inside an element
 /// that glides it does not know the glide around it. Put the glide on the
 /// cached view, or around it.
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Glides<E> {
     id: ElementId,
     transition: Transition,

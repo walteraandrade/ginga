@@ -307,6 +307,7 @@ impl<E: Styled + IntoElement + 'static> DragExt for E {}
 /// Its offset moves what is painted, and where the pointer finds it, from
 /// wherever it is laid out, as a [`Looked`](crate::Looked) element's does:
 /// the layout does not see it.
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Dragged<E> {
     element: Option<E>,
     state: DragState,

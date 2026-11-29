@@ -182,6 +182,7 @@ enum Keep {
 /// over the declared look with [`Look::or`], so it names only what changes;
 /// pressed wins over hover, which wins over focused. When the moment ends the
 /// element goes back the same way, from where it is.
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Looked<E> {
     element: Option<E>,
     keep: Keep,
@@ -233,7 +234,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
 
     /// The look the element starts from when it first appears, to animate in.
     /// Without it, the element takes its look at once.
-    #[must_use]
     pub fn from(mut self, start: Look) -> Self {
         self.from = Some(start);
         self
@@ -243,7 +243,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     /// The element's own mouse handlers still run. A size in it moves the
     /// element's edges, and with them where the pointer is over it: a hover
     /// look smaller than the element's own flickers at its edge.
-    #[must_use]
     pub fn hover(mut self, look: Look) -> Self {
         self.hover = Some(look);
         self
@@ -255,7 +254,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     /// element's own click handlers still run, but GPUI counts a click only
     /// when the release is over the element: a pressed look that shrinks it
     /// can lose a click near its edge, so shrink it with care or not at all.
-    #[must_use]
     pub fn pressed(mut self, look: Look) -> Self {
         self.pressed = Some(look);
         self
@@ -263,7 +261,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
 
     /// The look while `focus` has the keyboard focus, laid over the
     /// element's own. Give the element the same handle with `track_focus`.
-    #[must_use]
     pub fn focused(mut self, focus: &FocusHandle, look: Look) -> Self {
         self.focused = Some((focus.clone(), look));
         self
@@ -278,7 +275,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     /// Only the first change of look after a new name follows the schedule,
     /// with the schedule's delay added to the transition's own; any other
     /// change, such as a hover, goes at once.
-    #[must_use]
     pub fn leads<N: Copy + PartialEq + 'static>(mut self, variant: &Variant<N>) -> Self {
         self.variant = Some((variant.schedule(), Role::Leads));
         self
@@ -287,7 +283,6 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     /// The element is child `index` of `variant`, counted from 0: when the
     /// variant's name changes, its look changes one step after child
     /// `index - 1`'s. Pick the look from [`Variant::name`].
-    #[must_use]
     pub fn follows<N: Copy + PartialEq + 'static>(
         mut self,
         variant: &Variant<N>,
@@ -569,6 +564,7 @@ pub(crate) fn prepaint_at<R>(
 }
 
 /// An element styled with a look as it is. Made by [`LookExt::with_look`].
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct WithLook<E> {
     element: Option<E>,
     look: Look,

@@ -63,6 +63,7 @@ impl<E: Styled + IntoElement + 'static> SharedExt for E {}
 /// elements of one key must differ there, such as tabs that each have an id:
 /// to GPUI, two with the same ids around them are one element that moved,
 /// and it takes its new place at once.
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Shared<E> {
     key: SharedString,
     transition: Transition,

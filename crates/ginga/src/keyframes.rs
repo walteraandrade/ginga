@@ -113,6 +113,8 @@ pub struct Keyframes<T: Animatable, const N: usize> {
     rounds: Rounds,
     mirrored: bool,
     pause: Duration,
+    /// A round and the pause after it, worked out when either is set.
+    period: Duration,
     start: Duration,
     /// How far behind keyframes without it these play.
     behind: Duration,
@@ -140,6 +142,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
                 });
             }
         }
+        let round = stops[N - 1].at;
         Ok(Self {
             stops: stops.map(|stop| Kept {
                 channels: stop.value.to_channels(),
@@ -148,6 +151,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             rounds: Rounds::Times(1),
             mirrored: false,
             pause: Duration::ZERO,
+            period: round,
             start: Duration::ZERO,
             behind: Duration::ZERO,
         })
@@ -180,6 +184,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     #[must_use]
     pub const fn pause(mut self, pause: Duration) -> Self {
         self.pause = pause;
+        self.period = self.round_length().saturating_add(pause);
         self
     }
 
@@ -303,8 +308,8 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     }
 
     /// A round and the pause after it.
-    fn period(&self) -> Duration {
-        self.round_length().saturating_add(self.pause)
+    const fn period(&self) -> Duration {
+        self.period
     }
 
     /// The value `within` the period numbered `index`, counted either way
@@ -341,10 +346,8 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     }
 
     /// How long one round takes: the time of the last stop.
-    fn round_length(&self) -> Duration {
-        self.stops
-            .last()
-            .map_or(Duration::ZERO, |kept| kept.stop.at)
+    const fn round_length(&self) -> Duration {
+        self.stops[N - 1].stop.at
     }
 
     /// The value `at` into a round played forward.

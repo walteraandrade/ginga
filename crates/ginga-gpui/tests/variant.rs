@@ -185,6 +185,17 @@ impl Opened {
         cx.run_until_parked();
     }
 
+    /// Opens the box around the panel to `progress`, and draws it.
+    fn open_box(&self, progress: f32, cx: &mut TestAppContext) {
+        self.window
+            .update(cx, |panel, _, cx| {
+                panel.opened = Some(progress);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
     fn row(&self, t: u64) -> String {
         let mut row = format!("{t:>4}");
         for w in *self.widths.borrow() {
@@ -233,21 +244,12 @@ const THE_PANEL_AFTER_ITS_ROWS: &str = "  ms  panel  row0  row1  row2
 #[gpui::test]
 fn a_panel_laid_out_closed_on_its_change_waits_for_its_rows_once_open(cx: &mut TestAppContext) {
     let menu = open(cx, Order::ChildrenFirst, Drawn::Inside);
-    let opened = |progress, cx: &mut TestAppContext| {
-        menu.window
-            .update(cx, |panel, _, cx| {
-                panel.opened = Some(progress);
-                cx.notify();
-            })
-            .unwrap();
-        cx.run_until_parked();
-    };
     // Closed, the panel is laid out, to be measured, and never prepainted,
     // on the frame its name changes.
-    opened(0., cx);
+    menu.open_box(0., cx);
     menu.set(Menu::Open, cx);
     menu.after(50, cx);
-    opened(1., cx);
+    menu.open_box(1., cx);
     // Open 50 ms after the change, the panel still waits for its rows, as
     // it does when drawn all along: the table's 0 is the change's 50.
     assert_eq!(
@@ -268,6 +270,29 @@ fn a_panel_laid_out_closed_on_its_change_waits_for_its_rows_once_open(cx: &mut T
         variant.contains("parent_ends: Some(300ms)"),
         "the panel's end is not on the schedule: {variant}"
     );
+}
+
+#[gpui::test]
+fn a_panel_held_in_a_closed_box_asks_for_no_frame(cx: &mut TestAppContext) {
+    let menu = open(cx, Order::ChildrenFirst, Drawn::Inside);
+    menu.open_box(0., cx);
+    menu.set(Menu::Open, cx);
+    // The rows move, measured and never drawn, until they settle.
+    let frames: Vec<usize> = (0..10).map(|_| menu.after(50, cx)).collect();
+    // Then nothing moves while the box stays closed, and nothing asks.
+    assert_eq!(&frames[6..], [0, 0, 0, 0], "frames asked: {frames:?}");
+    // Open, the panel goes at once: its rows ended long ago.
+    menu.open_box(1., cx);
+    assert_eq!(
+        menu.table(150, cx),
+        "  ms  panel  row0  row1  row2
+   0     0   100   100   100
+  50    50   100   100   100
+ 100   100   100   100   100
+ 150   100   100   100   100
+"
+    );
+    assert_eq!(menu.after(16, cx), 0, "settled: no more frames");
 }
 
 #[gpui::test]

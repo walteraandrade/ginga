@@ -230,31 +230,6 @@ impl Spring {
             Shape::Over { slow, fast }
         }
     }
-
-    /// Seconds until a channel released `offset` away from its target, moving
-    /// at `velocity`, stays within `precision` of it. Never too early.
-    pub(crate) fn settle_secs(self, offset: f32, velocity: f32, precision: f32) -> f32 {
-        let (w, z) = (self.omega, self.zeta);
-        let after = |amplitude: f32, rate: f32| (amplitude / precision).max(1.0).ln() / rate;
-        let seconds = if (z - 1.0).abs() < CRITICAL_BAND {
-            let (a, b) = (offset.abs(), (velocity + w * offset).abs());
-            (0..4).fold(1.0 / w, |t, _| after(a + b * t, w))
-        } else if z < 1.0 {
-            let wd = w * (1.0 - z * z).sqrt();
-            let b = (velocity + z * w * offset) / wd;
-            after(offset.hypot(b), z * w)
-        } else {
-            let root = w * (z * z - 1.0).sqrt();
-            let (slow, fast) = overdamped_roots(w, z, root);
-            let c1 = (velocity - fast * offset) / (slow - fast);
-            after(c1.abs() + (offset - c1).abs(), -slow)
-        };
-        if seconds.is_finite() {
-            seconds.min(LONGEST_SETTLE)
-        } else {
-            LONGEST_SETTLE
-        }
-    }
 }
 
 /// The two rates an overdamped spring dies out at. The slow one is
@@ -285,6 +260,29 @@ impl Shape {
             Self::Critical { w } => velocity + w * offset,
             Self::Under { zw, wd } => (velocity + zw * offset) / wd,
             Self::Over { slow, fast } => (velocity - fast * offset) / (slow - fast),
+        }
+    }
+
+    /// Seconds until a channel released `offset` away from its target, with
+    /// the `coefficient` of that release, stays within `precision` of it.
+    /// Never too early. It reads the same constants a frame does, so a spring
+    /// says it has settled from the closed form that moves it.
+    pub(crate) fn settle_secs(self, offset: f32, coefficient: f32, precision: f32) -> f32 {
+        let after = |amplitude: f32, rate: f32| (amplitude / precision).max(1.0).ln() / rate;
+        let seconds = match self {
+            Self::Critical { w } => {
+                let (a, b) = (offset.abs(), coefficient.abs());
+                (0..4).fold(1.0 / w, |t, _| after(a + b * t, w))
+            }
+            Self::Under { zw, .. } => after(offset.hypot(coefficient), zw),
+            Self::Over { slow, .. } => {
+                after(coefficient.abs() + (offset - coefficient).abs(), -slow)
+            }
+        };
+        if seconds.is_finite() {
+            seconds.min(LONGEST_SETTLE)
+        } else {
+            LONGEST_SETTLE
         }
     }
 
@@ -421,6 +419,11 @@ mod tests {
         shape
             .phase(seconds)
             .apply(offset, shape.coefficient(offset, velocity))
+    }
+
+    fn settle_secs(spring: Spring, offset: f32, velocity: f32, precision: f32) -> f32 {
+        let shape = spring.shape();
+        shape.settle_secs(offset, shape.coefficient(offset, velocity), precision)
     }
 
     fn over() -> Spring {
@@ -600,7 +603,7 @@ mod tests {
     fn a_spring_has_settled_by_the_time_it_says() {
         for spring in [Spring::SMOOTH, Spring::SNAPPY, Spring::BOUNCY, over()] {
             for (offset, velocity) in [(-100.0, 0.0), (0.0, 900.0), (40.0, -2000.0)] {
-                let settle = spring.settle_secs(offset, velocity, 0.1);
+                let settle = settle_secs(spring, offset, velocity, 0.1);
                 assert!(settle < 10.0, "{spring:?} takes {settle}s");
                 for step in 0..200 {
                     let later = settle + step as f32 / 100.0;
@@ -616,8 +619,8 @@ mod tests {
 
     #[test]
     fn a_spring_at_rest_on_its_target_needs_no_time() {
-        assert_eq!(Spring::SMOOTH.settle_secs(0.0, 0.0, 0.1), 0.0);
-        assert_eq!(Spring::BOUNCY.settle_secs(0.01, 0.0, 0.1), 0.0);
+        assert_eq!(settle_secs(Spring::SMOOTH, 0.0, 0.0, 0.1), 0.0);
+        assert_eq!(settle_secs(Spring::BOUNCY, 0.01, 0.0, 0.1), 0.0);
     }
 
     #[test]

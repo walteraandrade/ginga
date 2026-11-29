@@ -134,7 +134,7 @@ impl<T: Animatable> Motion<T> {
         transition: impl Into<Transition>,
         now: Duration,
     ) -> Sample<T> {
-        if target.to_channels() != self.target {
+        if !target.is_same_target(self.goal, &self.target) {
             self.set_target(target, transition, now);
         }
         self.sample(now)
@@ -879,6 +879,48 @@ ms           value
 180        100.000  settled
 "
         );
+    }
+
+    /// A value that counts how often it is split into channels, and compares
+    /// itself first as a [`Color`](crate::Color) does.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Counted(f32);
+
+    std::thread_local! {
+        static SPLITS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    }
+
+    impl Animatable for Counted {
+        type Channels = [f32; 1];
+
+        fn to_channels(self) -> [f32; 1] {
+            SPLITS.with(|splits| splits.set(splits.get() + 1));
+            [self.0]
+        }
+
+        fn from_channels([value]: [f32; 1]) -> Self {
+            Self(value)
+        }
+
+        fn is_same_target(self, goal: Self, goal_channels: &[f32; 1]) -> bool {
+            self == goal || self.to_channels() == *goal_channels
+        }
+    }
+
+    fn splits() -> usize {
+        SPLITS.with(core::cell::Cell::take)
+    }
+
+    #[test]
+    fn the_target_it_is_already_going_to_is_not_split_into_channels() {
+        let mut motion = Motion::at(Counted(0.0));
+        motion.toward(Counted(100.0), linear(200), ms(0));
+        assert!(splits() > 0, "a new target is split");
+        for now in [0, 50, 100, 200, 400] {
+            motion.toward(Counted(100.0), linear(200), ms(now));
+        }
+        assert_eq!(splits(), 0);
+        assert_eq!(motion.sample(ms(100)).value, Counted(50.0));
     }
 
     #[test]

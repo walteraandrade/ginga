@@ -281,6 +281,30 @@ fn the_pointer_leaving_the_window_ends_the_hover(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_pointer_coming_into_and_leaving_the_window_away_from_the_element_draws_nothing(
+    cx: &mut TestAppContext,
+) {
+    let mut button = open(cx);
+    button.move_to(AWAY, None);
+    button.cx.run_until_parked();
+    let frames = button.drawn.borrow().len();
+    button.cx.simulate_event(MouseExitEvent {
+        position: point(px(AWAY.0), px(AWAY.1)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    button.move_to(AWAY, None);
+    button.cx.run_until_parked();
+    assert_eq!(button.frames_asked(), 0, "no frame asked for");
+    button.cx.run_until_parked();
+    assert_eq!(
+        button.drawn.borrow().len(),
+        frames,
+        "neither the exit nor the move back in draws the view again"
+    );
+}
+
+#[gpui::test]
 fn an_element_that_moves_from_under_a_still_pointer_is_no_longer_hovered(cx: &mut TestAppContext) {
     let mut button = open(cx);
     button.move_to(OVER, None);

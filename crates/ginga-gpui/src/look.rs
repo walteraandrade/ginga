@@ -137,12 +137,20 @@ struct Moving {
 }
 
 /// What the pointer is doing to an element.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Gestures {
     hovered: bool,
     pressed: bool,
-    /// The pointer has moved in the window since it last left it.
+    /// The pointer has moved in the window since it last left it. Not drawn:
+    /// a change of it alone redraws nothing.
     inside: bool,
+}
+
+impl Gestures {
+    /// What a look is chosen by: a change of it draws the view again.
+    fn drawn(self) -> (bool, bool) {
+        (self.hovered, self.pressed)
+    }
 }
 
 /// Which of the pointer's moments an element has a look for: it keeps track
@@ -808,10 +816,11 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
 fn listen(gestures: &Rc<Cell<Gestures>>, hitbox: Hitbox, hears: Hears, window: &mut Window) {
     let view = window.current_view();
     let change = move |gestures: &Cell<Gestures>, cx: &mut App, f: &dyn Fn(&mut Gestures)| {
-        let mut now = gestures.get();
+        let was = gestures.get();
+        let mut now = was;
         f(&mut now);
-        if now != gestures.get() {
-            gestures.set(now);
+        gestures.set(now);
+        if now.drawn() != was.drawn() {
             cx.notify(view);
         }
     };

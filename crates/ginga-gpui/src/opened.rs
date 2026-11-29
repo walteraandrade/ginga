@@ -78,6 +78,7 @@ impl<E: Styled + IntoElement + 'static> OpenExt for E {}
 /// on each frame, so its parent is laid out again, and the views it pushes
 /// are rendered again, cached ones too, since a cached view is reused only
 /// where its place and size are the same.
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Opened<E> {
     id: ElementId,
     progress: f32,
@@ -100,7 +101,6 @@ impl<E> Opened<E> {
     ///     .opened("toast", 1.)
     ///     .height_glides(Spring::SNAPPY)
     /// ```
-    #[must_use]
     pub fn height_glides(mut self, transition: impl Into<Transition>) -> Self {
         self.glide = Some(transition.into());
         self

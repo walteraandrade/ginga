@@ -418,3 +418,12 @@ fn under_reduced_motion_a_look_keeps_its_fade_and_drops_its_movement(cx: &mut Te
     after(100, &window, cx);
     assert_eq!(after(16, &window, cx), 0, "settled once the fade is over");
 }
+
+#[gpui::test]
+fn a_look_left_unused_warns_and_never_moves(cx: &mut TestAppContext) {
+    let state = LookState::default();
+    // `#[must_use]` on `Looked` warns here; without the warning, the expectation fails clippy.
+    #[expect(unused_must_use, reason = "an element that is never drawn must warn")]
+    div().look_with(&state, Look::new().width(100.), glide());
+    assert!(cx.update(|cx| state.inspect(cx)).is_none(), "never drawn");
+}

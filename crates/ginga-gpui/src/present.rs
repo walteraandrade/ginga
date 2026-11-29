@@ -70,6 +70,7 @@ where
 type OnGone<T> = Box<dyn FnMut(T, &mut Window, &mut App)>;
 
 /// An element with ways in and out: made by [`present`].
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Present<T> {
     id: ElementId,
     content: Option<T>,
@@ -102,7 +103,6 @@ impl<T: PartialEq + 'static> Present<T> {
     ///         view.update(cx, |this, _| this.undo.remove(&toast)).ok();
     ///     })
     /// ```
-    #[must_use]
     pub fn on_gone(mut self, gone: impl FnMut(T, &mut Window, &mut App) + 'static) -> Self {
         self.on_gone = Some(Box::new(gone));
         self
@@ -112,7 +112,6 @@ impl<T: PartialEq + 'static> Present<T> {
     /// to no offset and fully opaque as it arrives (see [`Look::mix`]). Any
     /// other value the look names is left out: the element's own size and
     /// colors are its content's to give. Without it, content appears at once.
-    #[must_use]
     pub fn arrive_from(mut self, look: Look) -> Self {
         self.arrive_from = Some(look);
         self
@@ -122,7 +121,6 @@ impl<T: PartialEq + 'static> Present<T> {
     /// [`arrive_from`](Self::arrive_from). Content that comes back on its way
     /// out returns from this look, so it turns around from where it is.
     /// Without it, content is gone at once.
-    #[must_use]
     pub fn leave_to(mut self, look: Look) -> Self {
         self.leave_to = Some(look);
         self
@@ -131,7 +129,6 @@ impl<T: PartialEq + 'static> Present<T> {
     /// How other content takes the place of what is there:
     /// [`Swap::Sync`], the default, crosses them; [`Swap::Wait`] lets the
     /// old one go first, unseen until then. A change applies to the next swap.
-    #[must_use]
     pub fn swap(mut self, swap: Swap) -> Self {
         self.swap = swap;
         self

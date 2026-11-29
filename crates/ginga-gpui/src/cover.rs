@@ -70,6 +70,7 @@ pub trait Coverable: IntoElement + ParentElement + Styled + InteractiveElement +
 impl<E: IntoElement + ParentElement + Styled + InteractiveElement + 'static> Coverable for E {}
 
 /// An element covered while it leaves. Made by [`CoverExt::cover`].
+#[must_use = "an element is drawn only when the view returns it or puts it in a parent"]
 pub struct Covered<E> {
     element: Option<E>,
     leaving: bool,

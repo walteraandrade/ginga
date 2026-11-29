@@ -532,6 +532,14 @@ mod tests {
         let mut slot = Slot::new(Swap::Sync);
         slot.show("one", ways(), ms(0));
         slot.hide(Tween::new(ms(100), Easing::Linear), ms(100));
+        let leaving = slot.sample(ms(199));
+        assert!(
+            leaving
+                .iter()
+                .flatten()
+                .any(|shown| *shown.content == "one"),
+            "still drawn on its way out: there is content to lose"
+        );
         slot.frame(ms(200));
         // `#[must_use]` warns here; without the warning, the expectation fails clippy.
         #[expect(unused_must_use, reason = "dropped content must warn")]

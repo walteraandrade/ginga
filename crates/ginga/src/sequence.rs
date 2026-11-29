@@ -524,6 +524,7 @@ button  1300 ms to 1400 ms
     }
 
     #[test]
+    #[deny(unfulfilled_lint_expectations)]
     fn an_end_dropped_unread_is_not_reported_again() {
         let mut toast = Motion::at(1.0);
         let mut gone = SettledOnce::default();

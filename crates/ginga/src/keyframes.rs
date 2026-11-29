@@ -23,11 +23,14 @@ impl<T> Stop<T> {
     }
 }
 
-/// A stop with its value's channels, as keyframes keep it.
+/// A stop as keyframes keep it: its value as channels, worked out once, as
+/// a color's are not cheap. Only the first and last values are kept as they
+/// were given, on [`Keyframes`].
 #[derive(Debug, Clone, Copy)]
-struct StopWithChannels<T: Animatable> {
-    stop: Stop<T>,
-    channels: T::Channels,
+struct StopWithChannels<C> {
+    at: Duration,
+    easing: Easing,
+    channels: C,
 }
 
 /// Why [`Keyframes`] could not be built.
@@ -107,9 +110,11 @@ enum Rounds {
 /// for frames for as long as they are drawn.
 #[derive(Debug, Clone, Copy)]
 pub struct Keyframes<T: Animatable, const N: usize> {
-    /// Each stop with its value's channels, worked out once: a color's
-    /// are not cheap.
-    stops: [StopWithChannels<T>; N],
+    stops: [StopWithChannels<T::Channels>; N],
+    /// The first stop's value, as it was given.
+    first: T,
+    /// The last stop's value, as it was given.
+    last: T,
     rounds: Rounds,
     mirrored: bool,
     /// A round and the pause after it, worked out when either is set.
@@ -141,12 +146,16 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
                 });
             }
         }
+        let (first, last) = (first.value, stops[N - 1].value);
         let round = stops[N - 1].at;
         Ok(Self {
             stops: stops.map(|stop| StopWithChannels {
+                at: stop.at,
+                easing: stop.easing,
                 channels: stop.value.to_channels(),
-                stop,
             }),
+            first,
+            last,
             rounds: Rounds::Times(1),
             mirrored: false,
             period: round,
@@ -232,7 +241,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     pub fn sample(&self, now: Duration) -> Sample<T> {
         if now < self.start {
             return Sample {
-                value: self.stops[0].stop.value,
+                value: self.first,
                 settled: false,
             };
         }
@@ -251,7 +260,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             let value = if settles_at.is_none() {
                 self.before_its_rounds(rounds_start.saturating_sub(now))
             } else {
-                self.stops[0].stop.value
+                self.first
             };
             return Sample {
                 value,
@@ -326,21 +335,19 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     /// Whoever draws can show it when motion should be reduced.
     #[must_use]
     pub fn rest(&self) -> T {
-        let first = self.stops[0].stop.value;
-        let last = self.stops[N - 1].stop.value;
         if self.round_length().is_zero() {
-            return last;
+            return self.last;
         }
         match self.rounds {
-            Rounds::Forever | Rounds::Times(0) => first,
-            Rounds::Times(rounds) if self.mirrored && rounds % 2 == 0 => first,
-            Rounds::Times(_) => last,
+            Rounds::Forever | Rounds::Times(0) => self.first,
+            Rounds::Times(rounds) if self.mirrored && rounds % 2 == 0 => self.first,
+            Rounds::Times(_) => self.last,
         }
     }
 
     /// How long one round takes: the time of the last stop.
     const fn round_length(&self) -> Duration {
-        self.stops[N - 1].stop.at
+        self.stops[N - 1].at
     }
 
     /// The value `at` into a round played forward.
@@ -348,30 +355,30 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         // At the end of a round the value is on the last stop, also when the
         // stop before it is at the same time: a jump at the end.
         if at >= self.round_length() {
-            return self.stops[N - 1].stop.value;
+            return self.last;
         }
         // At zero the value is on the first stop. Past it, the segment ends
         // on the first stop at or after `at`. The stops are walked in pairs,
         // so no index is multiplied by a stop's size.
         if at.is_zero() {
-            return self.stops[0].stop.value;
+            return self.first;
         }
         let Some([from, to]) = self
             .stops
             .windows(2)
-            .find(|pair| pair[1].stop.at >= at)
+            .find(|pair| pair[1].at >= at)
             .map(|pair| [&pair[0], &pair[1]])
         else {
             // Not reached: `at` is before the last stop.
-            return self.stops[N - 1].stop.value;
+            return self.last;
         };
-        let length = to.stop.at.saturating_sub(from.stop.at).as_secs_f32();
+        let length = to.at.saturating_sub(from.at).as_secs_f32();
         let progress = if length > 0.0 {
-            at.saturating_sub(from.stop.at).as_secs_f32() / length
+            at.saturating_sub(from.at).as_secs_f32() / length
         } else {
             1.0
         };
-        let eased = to.stop.easing.at(progress.clamp(0.0, 1.0));
+        let eased = to.easing.at(progress.clamp(0.0, 1.0));
         let mut value = from.channels;
         for (place, target) in value.as_mut().iter_mut().zip(to.channels.as_ref()) {
             *place += (target - *place) * eased;

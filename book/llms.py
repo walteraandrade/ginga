@@ -9,7 +9,7 @@ Run after `mdbook build book`: python3 book/llms.py book/book
 What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, and in Rust
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
 of `SUMMARY.md` has no line in `ABOUT_PAGE`, when `API_PAGE` and the items at the root of a crate
-differ, when a link it wrote does not reach the built site, or when the app's `gpui` and
+differ, when a `pub fn` signature on `API_PAGE` is in no crate's source, when a link it wrote does not reach the built site, or when the app's `gpui` and
 `gpui_platform` lines in `PIN_PLACES` do not hold the workspace's pin.
 """
 
@@ -59,6 +59,12 @@ ABOUT_PAGE = {
 API_PAGE = "api.md"
 CRATE_ROOTS = {"ginga": ROOT / "crates/ginga/src/lib.rs", "ginga_gpui": ROOT / "crates/ginga-gpui/src/lib.rs"}
 DOCS_RS = {"ginga": "https://docs.rs/ginga", "ginga_gpui": "https://docs.rs/ginga-gpui"}
+
+# A signature on the API page that a macro writes, and the macro's line it comes from: the
+# builders of `Transitions`, one for each value of a look, from `values!` in `crates/ginga/src/look.rs`.
+MACRO_MADE = {
+    "pub fn offset(self, transition: impl Into<Transition>) -> Self": "pub fn $field(self, transition: impl Into<Transition>) -> Self",
+}
 
 # The app's `gpui_platform` features are fixed text, not read from a manifest: the adapter's own
 # dev-dependency has other features (it builds on Linux only, without default features).
@@ -172,6 +178,36 @@ def root_items(crate):
     source = re.sub(r"//.*", "", source)
     items = [m.group(0) for m in re.finditer(r"^pub\s+use\b[^;]*;|^pub\b.*", source, re.M)]
     return declared(items)
+
+
+def signature(text):
+    """A function's signature as one line: whitespace collapsed, no trailing commas, no `mut`
+    on a binding, which is not part of what a caller sees, and a type of `std` by its name."""
+    text = re.sub(r"\bstd::(?:\w+::)*", "", " ".join(text.split()))
+    text = re.sub(r"([(<])\s", r"\1", text)
+    text = re.sub(r",?\s([)>])", r"\1", text)
+    text = re.sub(r"([(,]\s?)mut\s", r"\1", text)
+    return text.rstrip(", ")
+
+
+def source_signatures():
+    """Every `pub fn` and `pub const fn` of the crates' sources, up to its body."""
+    found = set()
+    for path in sorted(ROOT.glob("crates/*/src/**/*.rs")):
+        source = re.sub(r"//.*", "", path.read_text())
+        for match in re.finditer(r"\bpub\s+(?:const\s+)?fn\b", source):
+            end, depth = match.end(), 0
+            while depth or source[end] not in "{;":  # a `;` in `[T; N]` is not the end
+                depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(source[end], 0)
+                end += 1
+            found.add(signature(source[match.start():end]))
+    return found
+
+
+def stale_signatures(text, source):
+    """The `pub fn` signatures on the API page's `text` that no function in `source` has."""
+    on_page = [signature(sig) for sig in re.findall(r"`(pub (?:const )?fn [^`]+)`", text)]
+    return [sig for sig in on_page if sig not in source and MACRO_MADE.get(sig) not in source]
 
 
 def api_differences(text):
@@ -302,10 +338,17 @@ def main():
     differences = api_differences(api_page)
     if differences:
         sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differences))
+    source = source_signatures()
+    stale = stale_signatures(api_page, source)
+    if stale:
+        sys.exit(f"{API_PAGE} gives calls that no `pub fn` in crates/*/src has; copy each one's signature:\n" + "\n".join(stale))
     # The page holds, so a page changed from it differs by exactly the change.
     bad_page = api_page.replace("- `pub struct Motion<T: Animatable>`", "- `pub struct Moves`\n- `pub struct Trace`")
     assert api_differences(bad_page) == ["`ginga`: missing ['Motion'], extra ['Moves'], listed twice ['Trace']"], api_differences(bad_page)
     twice_only = api_page.replace("- `pub struct Trace`", "- `pub struct Trace`\n- `pub struct Trace`")
+    swapped = api_page.replace("coast_within(&mut self, velocity: T, coast: Coast,", "coast_within(&mut self, coast: Coast, velocity: T,")
+    assert stale_signatures(swapped, source) == ["pub fn coast_within(&mut self, coast: Coast, velocity: T, min: T, max: T, now: Duration)"]
+    assert signature("pub fn f(\n    mut a: &mut std::rc::Rc<T>,\n    b: impl Fn(\n        u32,\n    ),\n) -> X\nwhere\n    T: Copy,\n") == "pub fn f(a: &mut Rc<T>, b: impl Fn(u32)) -> X where T: Copy"
     assert api_differences(twice_only) == ["`ginga`: missing [], extra [], listed twice ['Trace']"], api_differences(twice_only)
 
     pitch, notes = about()

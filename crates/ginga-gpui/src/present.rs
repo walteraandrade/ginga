@@ -25,7 +25,8 @@ use crate::{
 /// around from where it is. Other content in its place swaps, as
 /// [`swap`](Present::swap) says.
 ///
-/// While it leaves it takes no clicks, and so no focus from the pointer.
+/// While it leaves it takes no clicks, and so no focus from the pointer,
+/// and a focus inside it is taken away on the frame its way out starts.
 ///
 /// ```ignore
 /// let ways = InOut::new(Spring::SNAPPY, Tween::new(ms(150), Easing::In));
@@ -151,9 +152,8 @@ impl<T: PartialEq + 'static> Present<T> {
     /// One content as it is drawn this frame: in a box of its own, kept by
     /// the content's number so what it holds lasts while it swaps, with the
     /// look of where it is, and covered while it leaves. What a swap sends
-    /// away lies at the top left, out of the layout. The cover takes the
-    /// focus from content that leaves, once the frame that draws it so is
-    /// drawn.
+    /// away lies at the top left, out of the layout. While it leaves, the
+    /// cover takes the focus from inside it once this frame is drawn.
     fn drawn(
         &self,
         shown: &Shown<'_, Numbered<T>>,

@@ -323,7 +323,9 @@ fn sequence() -> Case {
     let mut flip = false;
     case("sequence of 3 tweens, set", None, move |now| {
         flip = !flip;
-        let to = if flip { 100.0 } else { 0.0 };
+        // Neither target is where the motions start, so a step still in its
+        // delay is given a real tween too, not a target it is already on.
+        let to = if flip { 100.0 } else { 50.0 };
         let mut sequence = Sequence::starting_at(now);
         for motion in black_box(&mut motions) {
             sequence.then(motion, to, tween);

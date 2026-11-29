@@ -454,17 +454,21 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     }
 
     /// Takes this frame's look and lays the element out with it. A held
-    /// change of course waits for prepaint.
-    fn lay_out(
+    /// change of course waits for prepaint. The motion goes to `keep`
+    /// before the children are laid out, and what `keep` gives is returned.
+    fn lay_out<K>(
         &mut self,
         moving: Option<Moving>,
+        keep: impl FnOnce(Moving) -> K,
         window: &mut Window,
         cx: &mut App,
-    ) -> ((LayoutId, LaidOut), Moving) {
+    ) -> ((LayoutId, LaidOut), K) {
         let (look, moving, held) = self.frame(moving, window, cx);
         self.held = held;
-        let laid_out = self.lay_out_children(look, moving.gestures.clone(), window, cx);
-        (laid_out, moving)
+        let gestures = moving.gestures.clone();
+        let kept = keep(moving);
+        let laid_out = self.lay_out_children(look, gestures, window, cx);
+        (laid_out, kept)
     }
 
     /// Lays the element out with this frame's look, once its motion is set.
@@ -717,18 +721,15 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
             (Keep::Owned(state), _) => {
                 let state = state.clone();
                 let taken = state.0.borrow_mut().take();
-                let (look, moving, held) = self.frame(taken, window, cx);
-                let gestures = moving.gestures.clone();
                 // Back in the state before the children are laid out, and
                 // only then: a child that reads it sees this frame's motion.
                 // Not borrowed meanwhile.
-                *state.0.borrow_mut() = Some(moving);
-                self.held = held;
-                self.lay_out_children(look, gestures, window, cx)
+                let keep = |moving| *state.0.borrow_mut() = Some(moving);
+                self.lay_out(taken, keep, window, cx).0
             }
-            (Keep::Id(_), Some(id)) => {
-                window.with_element_state(id, |moving, window| self.lay_out(moving, window, cx))
-            }
+            (Keep::Id(_), Some(id)) => window.with_element_state(id, |moving, window| {
+                self.lay_out(moving, |moving| moving, window, cx)
+            }),
             (Keep::Id(_), None) => unreachable!("an element with an id is laid out with one"),
         };
         (layout, drawn)

@@ -21,7 +21,7 @@ use crate::{
 /// Declares on any styled element how it should look now; see [`Looked`].
 pub trait LookExt: Styled + IntoElement + 'static {
     /// The element takes `look`, and gets there with `transitions` whenever
-    /// `look` changes: one [`Transition`] for every value, or a
+    /// `look` changes: one [`Transition`](crate::Transition) for every value, or a
     /// [`Transitions`] that gives values their own. What they leave out
     /// comes from [`set_default_look_transitions`], then from ginga's defaults.
     ///

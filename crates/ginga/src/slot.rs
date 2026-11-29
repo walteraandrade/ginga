@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{InOut, Presence, Shown};
+use crate::{InOut, Presence, Sample, Shown};
 
 /// How a [`Slot`] swaps one content for another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,6 +62,10 @@ pub struct Slot<T> {
 /// How many let-go contents a slot keeps: as many as one call can let go.
 const GONE: usize = 3;
 
+/// The index of what arrives or is here among a slot's presences, after the
+/// two that leave.
+const CURRENT: usize = 2;
+
 impl<T: PartialEq> Default for Slot<T> {
     fn default() -> Self {
         Self::new(Swap::Sync)
@@ -104,7 +108,7 @@ impl<T: PartialEq> Slot<T> {
             .iter()
             .position(|leaving| leaving.content() == Some(&content))
         {
-            let unseen = self.waits_until.is_some_and(|until| now < until);
+            let unseen = self.waiting(now);
             core::mem::swap(&mut self.current, &mut self.leaving[index]);
             self.current.come_back(ways.enter, now);
             if unseen {
@@ -156,7 +160,7 @@ impl<T: PartialEq> Slot<T> {
     /// Starts the way out of what is shown, with `exit`. Content still
     /// waiting is gone at once, never seen.
     pub fn hide(&mut self, exit: impl Into<crate::Transition>, now: Duration) {
-        if self.waits_until.is_some_and(|until| now < until) {
+        if self.waiting(now) {
             // Never seen: it is not gone, only dropped.
             self.current = Presence::absent();
             self.waits_until = None;
@@ -170,19 +174,16 @@ impl<T: PartialEq> Slot<T> {
     /// until its wait is over. Like [`Presence::frame`], it lets go of content
     /// whose way out is over.
     pub fn frame(&mut self, now: Duration) -> [Option<Shown<'_, T>>; 3] {
-        let waiting = self.waits_until.is_some_and(|until| now < until);
-        let (gone, first) = self.leaving[0].read_and_let_go(now);
-        self.keep_gone(gone);
-        let (gone, second) = self.leaving[1].read_and_let_go(now);
-        self.keep_gone(gone);
-        // Content that waits is not drawn, and is wanted: nothing to let go,
-        // and no amount to read.
+        let waiting = self.waiting(now);
+        let first = self.read_and_let_go(0, now);
+        let second = self.read_and_let_go(1, now);
+        // Content that waits is not drawn. Wanted, it has nothing to let go
+        // and its amount is not read; hidden later than `now`, it is let go
+        // as anything else.
         let current = if waiting && self.current.is_wanted() {
             None
         } else {
-            let (gone, current) = self.current.read_and_let_go(now);
-            self.keep_gone(gone);
-            current.filter(|_| !waiting)
+            self.read_and_let_go(CURRENT, now).filter(|_| !waiting)
         };
         [
             first.and_then(|amount| self.leaving[0].shown(amount)),
@@ -193,12 +194,33 @@ impl<T: PartialEq> Slot<T> {
 
     /// Drops the contents whose way out is over at `now`.
     fn let_go(&mut self, now: Duration) {
-        for index in 0..self.leaving.len() {
-            let gone = self.leaving[index].let_go(now);
+        for index in 0..=CURRENT {
+            let gone = self.presence(index).let_go(now);
             self.keep_gone(gone);
         }
-        let gone = self.current.let_go(now);
+    }
+
+    /// Reads the amount of presence `index` at `now`, once, and lets go of
+    /// its content if its way out is over, keeping what it let go. Gives the
+    /// amount, `None` when it holds no content.
+    fn read_and_let_go(&mut self, index: usize, now: Duration) -> Option<Sample<f32>> {
+        let (gone, amount) = self.presence(index).read_and_let_go(now);
         self.keep_gone(gone);
+        amount
+    }
+
+    /// The presences in the order a frame lets go of them and draws them:
+    /// what leaves, the oldest first, then [`CURRENT`], what arrives or is here.
+    fn presence(&mut self, index: usize) -> &mut Presence<T> {
+        match index {
+            CURRENT => &mut self.current,
+            _ => &mut self.leaving[index],
+        }
+    }
+
+    /// Content shown during a wait does not arrive until it is over.
+    fn waiting(&self, now: Duration) -> bool {
+        self.waits_until.is_some_and(|until| now < until)
     }
 
     /// Keeps `gone` for [`take_gone`](Self::take_gone); when the slot
@@ -246,7 +268,7 @@ impl<T: PartialEq> Slot<T> {
     /// changing anything.
     #[must_use]
     pub fn sample(&self, now: Duration) -> [Option<Shown<'_, T>>; 3] {
-        let waiting = self.waits_until.is_some_and(|until| now < until);
+        let waiting = self.waiting(now);
         [
             self.leaving[0].sample(now),
             self.leaving[1].sample(now),
@@ -666,5 +688,21 @@ mod tests {
         crate::motion::samples();
         slot.show("one", ways(), ms(300));
         assert_eq!(crate::motion::samples(), 0);
+    }
+
+    #[test]
+    fn a_frame_earlier_than_a_hide_during_a_wait_draws_what_a_sample_does() {
+        let mut slot = Slot::new(Swap::Wait);
+        slot.show("one", ways(), ms(0));
+        slot.show("two", ways(), ms(100));
+        slot.hide(ways().exit, ms(250));
+        let sampled = slot
+            .sample(ms(150))
+            .map(|shown| shown.map(|s| (*s.content, s.phase, s.progress)));
+        let framed = slot
+            .frame(ms(150))
+            .map(|shown| shown.map(|s| (*s.content, s.phase, s.progress)));
+        assert_eq!(framed, [Some(("one", Phase::Exiting, 0.5)), None, None]);
+        assert_eq!(framed, sampled);
     }
 }

@@ -13,7 +13,7 @@ How `ginga_gpui::present` draws a thing until its way out is over, and the traps
 
 - The look is `arrive_from.mix(Look::new(), progress)` while entering, and `leave_to.mix(..)` while exiting. Mixed into an empty look, only an offset and an opacity move (to none and to opaque). Other values in an arriving look are left out (see `Look::mix`).
 - What a swap sends away is drawn `absolute` at the top left of a `relative` box, under the arriving one, and takes no room. The look's offset is painted from there (see [[codebase/a-look-on-an-element]]), so it adds to the top left instead of replacing it.
-- Each content's box is drawn through `shown.cover(..)` (see Cover below), so while it leaves it takes no clicks and the focus leaves it on the frame the way out starts; `present` keeps no focus handle per content and collects nothing per frame. A copy of the cover's logic once lived here and read the focus on the frame drawn before, so the focus went a frame late and a focus moved away before the blur was still taken (#109).
+- Each content's box is drawn through `shown.cover(..)` (see Cover below), so while it leaves it takes no clicks and the focus leaves it on the frame the way out starts; `present` keeps no focus handle per content and no `Vec` per frame. The cover makes a focus handle and a deferred check (a boxed closure) each frame for each leaving content while it may hold the focus; `present` tells it when not (`Covered::focus_outside`), from its mark in the last frame's focus tree, so with the focus elsewhere nothing is made. The last frame is enough: content leaves only after a frame drew it under the mark, and a focus moved into it since is found there. A `Presence`'s cover has no such mark per content and makes them whenever anything in the window is focused: the adapter has no no-alloc rule, and GPUI's element tree allocates every frame anyway.
 - `way(look, transition, reduced)` is the one place that says what a way is this frame. Without `arrive_from` the way in is `Instant`, and without `leave_to` the way out is. Under reduced motion a way that fades (an opacity other than 1) keeps its transition and loses its offset, so it fades where it is laid out; a way that only moves has no motion, after its own delay. See [[decisions/2026-11-28-reduced-motion-keeps-fades]].
 
 ## Swap and Wait
@@ -22,7 +22,7 @@ How `ginga_gpui::present` draws a thing until its way out is over, and the traps
 
 ## Cover
 
-`cover` (`Covered`) does the same for what a `Presence` draws, without element state: it makes a focus handle each frame while the content leaves, and checks it in `window.defer`, which runs after `Window::draw` swaps in the frame it just built, so the check reads this frame's focus tree with no frame of lag. It decorates the element instead of wrapping it, so the layout is the same in every phase (a wrapper gave an `absolute` element a cover of zero height).
+`cover` (`Covered`) is how both a `Presence`'s content and each `present` content are covered while they leave, without element state: it makes a focus handle each frame while the content leaves, and checks it in `window.defer`, which runs after `Window::draw` swaps in the frame it just built, so the check reads this frame's focus tree with no frame of lag. It decorates the element instead of wrapping it, so the layout is the same in every phase (a wrapper gave an `absolute` element a cover of zero height).
 
 ## A way out that takes no time
 

@@ -249,7 +249,13 @@ pub struct Clock {
 impl Clock {
     /// The time of the frame being rendered, counted from this clock's first frame.
     pub fn now(&mut self, cx: &App) -> Duration {
-        self.at(cx.background_executor().now())
+        self.at(Self::instant(cx))
+    }
+
+    /// The instant of the frame being rendered: the one place the adapter
+    /// reads GPUI's clock, so every clock that counts from it reads the same.
+    pub(crate) fn instant(cx: &App) -> Instant {
+        cx.background_executor().now()
     }
 
     /// The time at `instant`, read once for the frame and handed to every
@@ -262,9 +268,7 @@ impl Clock {
     /// first frame, as [`now`](Self::now) would say then.
     pub(crate) fn peek(&self, cx: &App) -> Duration {
         self.epoch.map_or(Duration::ZERO, |epoch| {
-            cx.background_executor()
-                .now()
-                .saturating_duration_since(epoch)
+            Self::instant(cx).saturating_duration_since(epoch)
         })
     }
 }

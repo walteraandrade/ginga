@@ -9,6 +9,6 @@
 - Look for `Instant::now`, `SystemTime`, `std::thread`, timers or async in `crates/ginga`. Any of them is a finding.
 - A new method that depends on time takes `now` as an argument. A method that reads a value takes `&self`; one that takes `&mut self` only to read is a finding.
 - A test of the change hands times in, and asserts on values at those times or on a `Trace`. A test that sleeps is a finding.
-- In the adapter, the clock is read once per frame (`Clock`) and handed on. A second place that reads time is a finding.
+- In the adapter, the clock is read once per frame (`Clock`) and handed on. A second place that reads time is a finding. Two clocks that need the same frame's time count from one `Instant` (`Clock::at`). A method that only reads, such as `inspect`, uses `Clock::peek`, which starts no clock.
 
 Related: [[principles/closed-form-math]].

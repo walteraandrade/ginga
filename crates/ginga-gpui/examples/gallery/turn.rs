@@ -28,7 +28,7 @@ impl Turn {
 
     /// How much of a whole turn the chevron has made this frame.
     #[cfg(test)]
-    pub fn turned(&mut self, cx: &gpui::App) -> f32 {
+    pub fn turned(&self, cx: &gpui::App) -> f32 {
         let (motion, now) = self.turned.inspect(cx);
         motion.sample(now).value
     }

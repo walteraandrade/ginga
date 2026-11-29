@@ -363,9 +363,11 @@ impl<T: Animate> Motion<T> {
 
     /// The engine's own motion and this frame's time on its clock, to read it
     /// with [`ginga::Motion::sample`] or write it down with [`Trace::of`].
-    pub fn inspect(&mut self, cx: &App) -> (&ginga::Motion<T::Repr>, Duration) {
-        let now = self.clock.now(cx);
-        (&self.motion, now)
+    /// Reading it changes nothing and starts no clock: before the motion's
+    /// first frame the time is zero.
+    #[must_use]
+    pub fn inspect(&self, cx: &App) -> (&ginga::Motion<T::Repr>, Duration) {
+        (&self.motion, self.clock.peek(cx))
     }
 }
 

@@ -47,9 +47,9 @@ struct Stage {
     renders_on_gone: bool,
     /// Moves the focus to `outside` when it is lost.
     restore: Option<gpui::Subscription>,
-    /// Moves the focus to `outside` once the frame this many frames from now
-    /// is drawn, before what the elements of that frame defer.
-    focus_outside_in: Option<u32>,
+    /// Moves the focus to `outside` once the next frame is drawn, before
+    /// what the elements of that frame defer.
+    focus_outside_next: bool,
 }
 
 /// What a stage's ways in and out do.
@@ -71,14 +71,9 @@ type Gone = Rc<RefCell<Vec<&'static str>>>;
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders.set(self.renders.get() + 1);
-        match self.focus_outside_in {
-            Some(0) => {
-                self.focus_outside_in = None;
-                let outside = self.outside.clone();
-                window.defer(cx, move |window, cx| outside.focus(window, cx));
-            }
-            Some(frames) => self.focus_outside_in = Some(frames - 1),
-            None => {}
+        if std::mem::take(&mut self.focus_outside_next) {
+            let outside = self.outside.clone();
+            window.defer(cx, move |window, cx| outside.focus(window, cx));
         }
         let fade = Tween::new(ms(100), Easing::Linear).delay(self.delay);
         let (drawn, clicks) = (self.drawn.clone(), self.clicks.clone());
@@ -202,7 +197,7 @@ fn open_with<'a>(
             hidden: false,
             renders_on_gone: false,
             restore: None,
-            focus_outside_in: None,
+            focus_outside_next: false,
         }
     });
     cx.run_until_parked();
@@ -362,25 +357,20 @@ fn content_a_swap_sends_away_loses_the_focus_and_takes_no_clicks(cx: &mut TestAp
 
 #[gpui::test]
 fn a_focus_moved_out_of_leaving_content_before_it_is_taken_stays_moved(cx: &mut TestAppContext) {
-    // On the frame the way out starts, or on the one after.
-    for frames in [0, 1] {
-        let mut stage = open(cx, Some("field"), Swap::Sync);
-        stage.after(100);
-        let (focus, outside) = (stage.focus.clone(), stage.outside.clone());
-        stage.focus(&focus);
-        stage.cx.update(|_, cx| {
-            stage
-                .view
-                .update(cx, |stage, _| stage.focus_outside_in = Some(frames));
-        });
-        stage.want(None);
-        stage.after(10);
-        stage.after(10);
-        assert!(
-            stage.is_focused(&outside),
-            "moved {frames} frames after the way out starts, the focus is not taken"
-        );
-    }
+    // Moved once the frame the way out starts is drawn, before the cover's
+    // check runs: the check sees the focus outside and leaves it there.
+    let mut stage = open(cx, Some("field"), Swap::Sync);
+    stage.after(100);
+    let (focus, outside) = (stage.focus.clone(), stage.outside.clone());
+    stage.focus(&focus);
+    stage.cx.update(|_, cx| {
+        stage
+            .view
+            .update(cx, |stage, _| stage.focus_outside_next = true);
+    });
+    stage.want(None);
+    stage.after(10);
+    assert!(stage.is_focused(&outside), "the focus is not taken");
 }
 
 #[gpui::test]

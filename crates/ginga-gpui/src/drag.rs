@@ -9,7 +9,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Styled, Window, point, px,
 };
 
-use crate::{Animate, Clock, InPixels};
+use crate::{Animate, Clock, InPixels, reduced};
 
 /// How an element is dragged: along which axis, inside which limits, onto
 /// which snap points, and how it coasts when it is let go.
@@ -271,7 +271,7 @@ impl Dragging {
         } else {
             motion.coast(speed, drag.coast, now);
         }
-        if cx.reduce_motion() {
+        if reduced(cx) {
             let rest = motion.target();
             motion.jump_to(rest);
         }

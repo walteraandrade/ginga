@@ -1,14 +1,6 @@
 # Contributing
 
-How to contribute is in [CONTRIBUTING.md](https://github.com/walteraandrade/ginga/blob/main/CONTRIBUTING.md), and the rules for a change are in [AGENTS.md](https://github.com/walteraandrade/ginga/blob/main/AGENTS.md), for people and coding agents alike. The checks to run before pushing:
-
-```sh
-cargo fmt --all
-cargo clippy --all-targets -- -D warnings                 # the engine
-cargo test                                                # the engine, in seconds
-cargo clippy -p ginga-gpui --all-targets -- -D warnings   # the GPUI adapter; the first build takes minutes
-cargo test -p ginga-gpui                                  # the adapter on GPUI's test platform, no display
-```
+How to contribute is in [CONTRIBUTING.md](https://github.com/walteraandrade/ginga/blob/main/CONTRIBUTING.md), and the rules for a change are in [AGENTS.md](https://github.com/walteraandrade/ginga/blob/main/AGENTS.md), for people and coding agents alike. The checks to run before pushing, and the mdbook version the book builds with, are in its ["Before you finish"](https://github.com/walteraandrade/ginga/blob/main/AGENTS.md#before-you-finish).
 
 The engine needs Rust 1.87 or newer and the adapter Rust 1.95, the oldest that builds its GPUI. CI checks each on that version, on every pull request.
 

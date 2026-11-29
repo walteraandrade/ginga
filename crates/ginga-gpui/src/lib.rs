@@ -249,8 +249,13 @@ pub struct Clock {
 impl Clock {
     /// The time of the frame being rendered, counted from this clock's first frame.
     pub fn now(&mut self, cx: &App) -> Duration {
-        let now = cx.background_executor().now();
-        now.saturating_duration_since(*self.epoch.get_or_insert(now))
+        self.at(cx.background_executor().now())
+    }
+
+    /// The time at `instant`, read once for the frame and handed to every
+    /// clock that needs it, counted from this clock's first frame.
+    pub(crate) fn at(&mut self, instant: Instant) -> Duration {
+        instant.saturating_duration_since(*self.epoch.get_or_insert(instant))
     }
 
     /// The same time, read without starting the clock: zero before its

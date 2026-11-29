@@ -205,7 +205,10 @@ pub struct Looked<E> {
 struct Held {
     look: Look,
     transitions: Transitions,
+    /// The frame's time on the element's clock.
     now: std::time::Duration,
+    /// The same time on the variant's clock.
+    variant_now: std::time::Duration,
 }
 
 impl<E: Styled + IntoElement + 'static> Looked<E> {
@@ -351,7 +354,10 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         gestures.pressed &= self.pressed.is_some();
         moving.gestures.set(gestures);
         let look = self.wanted(gestures, window);
-        let now = moving.clock.now(cx);
+        // The frame's time, read once: the element's clock and the
+        // variant's count from it.
+        let instant = cx.background_executor().now();
+        let now = moving.clock.at(instant);
         let changed = moving.motion.target() != look;
         let reduced = reduced(cx);
         // The transitions are read only when the look changes, so they are
@@ -380,22 +386,24 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         let scheduled = self
             .variant
             .as_ref()
-            .filter(|_| changed && !reduced && new_name);
-        if let Some((schedule, role)) = scheduled {
-            if schedule.waits_for_children(*role) {
+            .filter(|_| changed && !reduced && new_name)
+            .map(|(schedule, role)| (schedule, *role, schedule.time_at(instant)));
+        if let Some((schedule, role, variant_now)) = scheduled {
+            if schedule.waits_for_children(role) {
                 window.request_animation_frame();
                 let held = Held {
                     look,
                     transitions,
                     now,
+                    variant_now,
                 };
                 return (moving.motion.sample(now).value, moving, Some(held));
             }
-            transitions = transitions.delay(schedule.delay(*role, cx));
+            transitions = transitions.delay(schedule.delay(role, variant_now));
         }
         let sample = moving.motion.toward(look, transitions, now);
-        if let Some((schedule, role)) = scheduled {
-            tell_the_end(&moving.motion, schedule.as_ref(), *role, now, cx);
+        if let Some((schedule, role, variant_now)) = scheduled {
+            tell_the_end(&moving.motion, schedule.as_ref(), role, now, variant_now);
         }
         if !sample.settled {
             window.request_animation_frame();
@@ -405,13 +413,23 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
 
     /// Changes course as `held` says, at the parent's place in the
     /// schedule, now that its children said when they end.
-    fn finish(&self, moving: &mut Moving, held: &Held, cx: &App) {
+    /// Its delay and its end are counted from the frame's time read in
+    /// layout, as its motion is, not from a second read of the clock.
+    fn finish(&self, moving: &mut Moving, held: &Held) {
         let Some((schedule, role)) = &self.variant else {
             return;
         };
-        let transitions = held.transitions.delay(schedule.delay(*role, cx));
+        let transitions = held
+            .transitions
+            .delay(schedule.delay(*role, held.variant_now));
         moving.motion.set_target(held.look, transitions, held.now);
-        tell_the_end(&moving.motion, schedule.as_ref(), *role, held.now, cx);
+        tell_the_end(
+            &moving.motion,
+            schedule.as_ref(),
+            *role,
+            held.now,
+            held.variant_now,
+        );
     }
 
     /// Takes this frame's look and lays the element out with it. A held
@@ -463,15 +481,17 @@ pub struct LaidOut {
 }
 
 /// Tells the schedule when an element that just changed course will be settled.
+/// Tells `schedule` when `motion` settles, moved from the element's clock,
+/// where it is `now`, to the variant's, where it is `variant_now`.
 fn tell_the_end(
     motion: &LookMotion,
     schedule: &dyn Schedule,
     role: Role,
     now: std::time::Duration,
-    cx: &App,
+    variant_now: std::time::Duration,
 ) {
     if let Some(at) = motion.settles_at() {
-        schedule.ends(role, at.saturating_sub(now), cx);
+        schedule.ends(role, variant_now.saturating_add(at.saturating_sub(now)));
     }
 }
 
@@ -723,13 +743,13 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
             match (&self.keep, id) {
                 (Keep::Owned(state), _) => {
                     if let Some(moving) = state.0.borrow_mut().as_mut() {
-                        self.finish(moving, &held, cx);
+                        self.finish(moving, &held);
                     }
                 }
                 (Keep::Id(_), Some(id)) => {
                     window.with_element_state(id, |moving: Option<Moving>, _| {
                         let mut moving = moving.expect("laid out in this frame");
-                        self.finish(&mut moving, &held, cx);
+                        self.finish(&mut moving, &held);
                         ((), moving)
                     });
                 }

@@ -1,7 +1,11 @@
 //! A parent's named look that its children follow: the handle a view keeps
 //! and passes down to each element.
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use ginga::Order;
 use gpui::{App, EntityId};
@@ -161,10 +165,15 @@ pub(crate) enum Role {
 
 /// A variant as an element reads it, whatever its names are.
 pub(crate) trait Schedule {
-    /// How long from this frame the element should wait before it starts.
-    fn delay(&self, role: Role, cx: &App) -> Duration;
-    /// The element will be settled `after` this frame.
-    fn ends(&self, role: Role, after: Duration, cx: &App);
+    /// The time on the variant's clock at `instant`: the frame's time, read
+    /// once by the element and handed to [`delay`](Self::delay) and
+    /// [`ends`](Self::ends).
+    fn time_at(&self, instant: Instant) -> Duration;
+    /// How long from `now`, a time on the variant's clock, the element
+    /// should wait before it starts.
+    fn delay(&self, role: Role, now: Duration) -> Duration;
+    /// The element will be settled at `at`, a time on the variant's clock.
+    fn ends(&self, role: Role, at: Duration);
     /// The element starts only once its children said when they end, so it
     /// changes course after they are laid out.
     fn waits_for_children(&self, role: Role) -> bool;
@@ -175,18 +184,20 @@ pub(crate) trait Schedule {
 }
 
 impl<N: Copy + PartialEq> Schedule for RefCell<State<N>> {
-    fn delay(&self, role: Role, cx: &App) -> Duration {
-        let mut state = self.borrow_mut();
-        let now = state.clock.now(cx);
+    fn time_at(&self, instant: Instant) -> Duration {
+        self.borrow_mut().clock.at(instant)
+    }
+
+    fn delay(&self, role: Role, now: Duration) -> Duration {
+        let state = self.borrow();
         match role {
             Role::Leads => state.variant.parent_delay(now),
             Role::Follows(index) => state.variant.child_delay(index, now),
         }
     }
 
-    fn ends(&self, role: Role, after: Duration, cx: &App) {
+    fn ends(&self, role: Role, at: Duration) {
         let mut state = self.borrow_mut();
-        let at = state.clock.now(cx).saturating_add(after);
         match role {
             Role::Leads => state.variant.parent_ends(at),
             Role::Follows(_) => state.variant.child_ends(at),

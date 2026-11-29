@@ -1,7 +1,12 @@
 //! A parent's named look that its children follow, checked on GPUI's test
 //! platform: each element's laid-out width, frame by frame.
 
-use std::{cell::RefCell, fmt::Write, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    fmt::Write,
+    rc::Rc,
+    time::Duration,
+};
 
 use ginga_gpui::{Easing, Look, LookExt, LookState, Order, Tween, Variant};
 use gpui::{
@@ -351,4 +356,63 @@ fn it_opens_panel_first_and_closes_rows_first(cx: &mut TestAppContext) {
  100   100   100    50     0
 "
     );
+}
+
+/// A panel that goes after its rows, with a probe inside it that moves the
+/// clock once in its prepaint, as a heavy window's layout pass does between
+/// the panel's layout and its prepaint.
+struct Slow {
+    menu: Variant<Menu>,
+    widths: Widths,
+    /// How far the probe moves the clock on the next frame.
+    lag: Rc<Cell<Duration>>,
+}
+
+impl Render for Slow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let lag = self.lag.clone();
+        let probe = canvas(
+            move |_, _, cx| {
+                let lag = lag.take();
+                if !lag.is_zero() {
+                    cx.background_executor().advance_clock(lag);
+                }
+            },
+            |_, (), _, _| {},
+        );
+        measured(0, &self.widths)
+            .look("panel", width(self.menu.name(), 0.), glide())
+            .leads(&self.menu)
+            .child(rows(&self.menu, &self.widths, 0., None))
+            .child(probe)
+    }
+}
+
+#[gpui::test]
+fn a_panel_after_its_rows_counts_its_delay_from_its_layout(cx: &mut TestAppContext) {
+    let menu = Variant::new(Menu::Closed)
+        .stagger(ms(50))
+        .order(Order::ChildrenFirst);
+    let widths = Widths::default();
+    let lag = Rc::new(Cell::new(Duration::ZERO));
+    let window = cx.open_window(size(px(400.), px(300.)), {
+        let (menu, widths, lag) = (menu.clone(), widths.clone(), lag.clone());
+        move |_, _| Slow { menu, widths, lag }
+    });
+    cx.run_until_parked();
+    // On the frame the name changes, 20 ms pass between the panel's layout
+    // and its prepaint.
+    lag.set(ms(20));
+    cx.update(|cx| menu.set(Menu::Open, cx));
+    cx.run_until_parked();
+    assert!(lag.get().is_zero(), "the probe moved the clock");
+    // The last row ends 200 ms after the change, so the panel starts then,
+    // and is halfway 250 ms after it. Started from the time read in
+    // prepaint, it would start 20 ms early, and be at 70.
+    cx.executor().advance_clock(ms(230));
+    window
+        .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f32::from(widths.borrow()[0]), 50.);
 }

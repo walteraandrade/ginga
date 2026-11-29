@@ -4,10 +4,11 @@
 
 ## When the look changes
 
-- `Looked::frame` reads the transitions only when the wanted look differs from the motion's target. A variant's delay is applied then: `transitions.or(app).delay(schedule.delay(role))`. The delay goes on last, because `Transitions::delay` resolves every value's transition, ginga's defaults included, and anything laid under it afterwards does nothing.
+- `Looked::frame` reads the transitions only when the wanted look differs from the motion's target. A variant's delay is applied then: `transitions.or(app).delay(schedule.delay(role, variant_now))`. The delay goes on last, because `Transitions::delay` resolves every value's transition, ginga's defaults included, and anything laid under it afterwards does nothing.
 - Only a change of look that comes with a new name is scheduled. The handle counts changes of name (`Schedule::changes`), and each element keeps the count it last drew with (`Moving::heard`). A hover or another change of the app's own goes at once and reports nothing; `tests/variant.rs` has a test that fails otherwise.
 - `Transitions::delay` adds to each value's own delay, so a stagger on a value is kept.
-- After it changes course, the element tells the schedule when it will be settled (`tell_the_end`). Times cross clocks as "this long after now": each element and the handle have their own `Clock`, with its own epoch.
+- After it changes course, the element tells the schedule when it will be settled (`tell_the_end`). Each element and the handle have their own `Clock`, with its own epoch, so a time crosses clocks as "this long after now".
+- The frame's time is read once, in layout: one `Instant` that the element's clock (`Clock::at`) and the variant's (`Schedule::time_at`) both count from. `Schedule::delay` and `ends` take that time and read no clock. A real window's clock moves between a parent's layout and its prepaint, so a parent that read it again in `finish` started early by however long the layout pass took; GPUI's test platform does not move it there, so `tests/variant.rs` moves it from a `canvas` inside the parent.
 
 ## A parent after its children
 

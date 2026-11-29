@@ -29,6 +29,10 @@ pub trait LookExt: Styled + IntoElement + 'static {
     /// motion lasts while the element is drawn in each frame; to keep it
     /// longer, use [`LookExt::look_with`].
     ///
+    /// The id must be unique among its siblings: two elements with the same
+    /// id under the same parent ids share one motion, with no error. In a
+    /// list, give each its key, such as `("card", item.id)`.
+    ///
     /// ```ignore
     /// let look = if self.open {
     ///     Look::new().size(320., 200.).opacity(1.)

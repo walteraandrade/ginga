@@ -23,6 +23,23 @@
 //! on with `cx.set_reduce_motion`; GPUI does not read it from the desktop),
 //! once the transition's delay, if it has one, is over. Looks and `present`
 //! keep their fades then; a bare motion does not know it is a fade.
+//!
+//! # Which GPUI
+//!
+//! This crate pins one GPUI, `gpui-pre =0.3.12`, and an app must use the
+//! same one: with another, the types do not match, and the compiler says
+//! "expected `Pixels`, found `Pixels`". The code says `gpui::`, but the
+//! crate on crates.io is `gpui-pre`, so rename it, and pin the version with
+//! `=`. GPUI's platform, which opens the window, is `gpui-pre-platform`:
+//!
+//! ```toml
+//! [dependencies]
+//! ginga-gpui = "0.1"
+//! gpui = { package = "gpui-pre", version = "=0.3.12" }
+//! # `gpui_platform::application()` starts the app. The features turn on its
+//! # parts: X11 and Wayland on Linux, font-kit on macOS.
+//! gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["x11", "wayland", "font-kit"] }
+//! ```
 
 #![forbid(unsafe_code)]
 
@@ -211,9 +228,12 @@ impl Animate for Bounds<Pixels> {
 /// code takes the time as an argument, and the view supplies it.
 ///
 /// ```ignore
+/// use ginga_gpui::{Spring, unless_reduced};
+///
+/// // `self.caret` is a `ginga::Motion<f32>` that the other code keeps.
 /// let now = self.clock.now(cx);
-/// let frame = self.caret.step(place, transition, now);
-/// if frame.moving {
+/// let sample = self.caret.toward(place, unless_reduced(Spring::SNAPPY, cx), now);
+/// if !sample.settled {
 ///     window.request_animation_frame();
 /// }
 /// ```
@@ -362,7 +382,7 @@ impl<T: Animate> Motion<T> {
 pub struct Presence<T> {
     engine: ginga::Presence<T>,
     clock: Clock,
-    /// The marks [`Drawn::cover`] sets on what it covers, to tell whether
+    /// The marks [`cover`](CoverExt::cover) sets on what it covers, to tell whether
     /// the focus is inside.
     marks: Rc<RefCell<Marks>>,
 }
@@ -506,7 +526,7 @@ impl<T> Presence<T> {
     /// content is arriving or leaving it asks GPUI to render that view again
     /// on the next frame.
     ///
-    /// Content drawn through [`Drawn::cover`] keeps the focus from staying
+    /// Content drawn through [`cover`](CoverExt::cover) keeps the focus from staying
     /// on it once it is gone: when a way out takes no time, such as
     /// `hide(Transition::Instant, cx)` or an undelayed way out under reduced
     /// motion, no frame draws it leaving, and the first frame without it

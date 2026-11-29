@@ -25,8 +25,10 @@ pub trait CoverExt {
     /// motion, is over before a frame draws it leaving. Covered from a
     /// [`Drawn`], what [`Presence::frame`](crate::Presence::frame) returns,
     /// the focus is taken away all the same, on the first frame without it.
-    /// From another [`Shown`], such as one a list hands out, or `*drawn`,
-    /// there is nothing to cover then: take the focus away where you hide it.
+    /// From a [`Shown`], such as the one
+    /// [`Presence::sample`](crate::Presence::sample) returns or one the
+    /// engine's [`ginga::Presence`] hands out, there is nothing to cover
+    /// then: take the focus away where you hide it.
     ///
     /// ```ignore
     /// if let Some(shown) = self.panel.frame(window, cx) {

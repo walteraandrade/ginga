@@ -180,7 +180,7 @@ See [Motion as text](engine/trace.md).
 
 ## `ginga_gpui`
 
-The adapter for GPUI: the frame's clock, the frame request, reduced motion, and the calls on an element. Every call that moves asks for the next frame while it moves, and moves at once under reduced motion after its delay.
+The adapter for GPUI: the frame's clock, the frame request, reduced motion, and the calls on an element. Every call that moves asks for the next frame while it moves. Under reduced motion (GPUI's `reduce_motion`, which the app turns on), a fade is kept and a movement is not: a look (`.look`, `.look_with`, and its `.hover`, `.pressed` and `.focused`) keeps the transitions of its opacity and colors, and its offset, size and radius wait for their delay, then are at their target at once; a `present` way whose look names an opacity other than 1 fades where the content is laid out, and a way that only moves is at once after its delay; a `Motion`, a `Presence`, a `PresenceList`, `.glides` and `.height_glides` are at once after their delay (`unless_reduced`); `Keyframes` rest at their `rest()` value and ask for no frame; a thrown `.draggable` is at once where it comes to rest; a `.shared` element is in its new place at once, with no wait for a delay; a `Variant`'s and a `sequence`'s schedules are dropped, so each look waits only for its own delay and keeps its fades, and a `Motion` step is at once after its delay.
 
 ### In a view
 

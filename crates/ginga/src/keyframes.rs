@@ -261,7 +261,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
                 settled: false,
             };
         }
-        let (index, within) = split(now.saturating_sub(rounds_start), self.period());
+        let (index, within) = split(now.saturating_sub(rounds_start), self.period);
         Sample {
             value: self.in_period(index, within),
             settled: false,
@@ -296,7 +296,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     /// came before it would be, the one just before played backward when
     /// the keyframes are mirrored.
     fn before_its_rounds(&self, early: Duration) -> T {
-        let period = self.period();
+        let period = self.period;
         let (whole, left) = split(early, period);
         // `early` lies in the `back`-th period before the first, `within` it.
         let (back, within) = if left.is_zero() {
@@ -305,11 +305,6 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             (whole + 1, period.saturating_sub(left))
         };
         self.in_period(back, within)
-    }
-
-    /// A round and the pause after it.
-    const fn period(&self) -> Duration {
-        self.period
     }
 
     /// The value `within` the period numbered `index`, counted either way

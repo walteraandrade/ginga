@@ -8,8 +8,9 @@ Run after `mdbook build book`: python3 book/llms.py book/book
 
 What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, and in Rust
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
-of `SUMMARY.md` has no line in `ABOUT_PAGE`, when a link it wrote does not reach the built site, or
-when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do not hold the workspace's pin.
+of `SUMMARY.md` has no line in `ABOUT_PAGE`, when `API_PAGE` and the items at the root of a crate
+differ, when a link it wrote does not reach the built site, or when the app's `gpui` and
+`gpui_platform` lines in `PIN_PLACES` do not hold the workspace's pin.
 """
 
 import json
@@ -45,12 +46,19 @@ ABOUT_PAGE = {
     "gpui/loop.md": "`ginga_gpui::Keyframes`: a loop in a view, and a cap on how often it draws.",
     "gpui/island.md": "`Island`: keep a motion in a small view so the heavy views beside it are not rendered again.",
     "gallery.md": "The gallery app: a page for each feature, and how to record one.",
+    "api.md": "Every item at the root of `ginga` and `ginga_gpui`, one line each with its signature, and the calls of each with their arguments in order.",
     "cost.md": "What a frame of motion costs, measured, and why the engine never allocates while it runs.",
     "coming-from.md": "From Motion (Framer Motion), SwiftUI and Jetpack Compose to ginga: a table and recipes.",
     "not-yet.md": "What ginga does not do yet, and the limits that come from GPUI.",
     "inspirations.md": "The libraries ginga learned from, the idea taken from each, and where it lives.",
     "contributing.md": "How to contribute, where the checks to run are, the minimum Rust versions and the license.",
 }
+
+# The page that lists every item at the root of each crate, under a heading of the crate's name
+# (`## `ginga``), each item on a line `- `pub ..``; the run fails when a page and a crate differ.
+API_PAGE = "api.md"
+CRATE_ROOTS = {"ginga": ROOT / "crates/ginga/src/lib.rs", "ginga_gpui": ROOT / "crates/ginga-gpui/src/lib.rs"}
+DOCS_RS = {"ginga": "https://docs.rs/ginga", "ginga_gpui": "https://docs.rs/ginga-gpui"}
 
 # The app's `gpui_platform` features are fixed text, not read from a manifest: the adapter's own
 # dev-dependency has other features (it builds on Linux only, without default features).
@@ -99,6 +107,91 @@ def stale_pins():
     return stale
 
 
+def use_leaves(tree):
+    """What a `use` tree such as `a::{B, c::{D as E, self}}` brings in: each leaf's path and name."""
+    tokens = re.findall(r"::|[{},*]|\w+", tree)
+    pos = 0
+
+    def leaves(prefix):
+        nonlocal pos
+        path = list(prefix)
+        while True:
+            token = tokens[pos]
+            if token == "{":
+                pos += 1
+                found = []
+                while tokens[pos] != "}":
+                    found += leaves(path)
+                    if tokens[pos] == ",":
+                        pos += 1
+                pos += 1
+                return found
+            if token == "*":
+                sys.exit(f"`pub use {tree}` brings in a glob: name each item, so the API page can be checked")
+            pos += 1
+            name = path[-1] if token == "self" else token
+            path = path if token == "self" else path + [token]
+            if pos < len(tokens) and tokens[pos] == "::":
+                pos += 1
+                continue
+            if pos < len(tokens) and tokens[pos] == "as":
+                name = tokens[pos + 1]
+                pos += 2
+            return [] if name == "_" else [(path, name)]
+
+    return leaves([])
+
+
+DECLARATION = re.compile(
+    r"^pub\s+(?:(?:const|async|unsafe|extern\s+\"[^\"]*\")\s+)*"
+    r"(?:struct|enum|union|trait|fn|type|const|static|mod)\s+(\w+)"
+)
+
+
+def declared(items):
+    """The names Rust items declare, each item starting a line with `pub`: a re-export from
+    another crate as `ginga::Name`, anything else by its name."""
+    names = []
+    for item in items:
+        use = re.match(r"^pub\s+use\s+([^;]+);", item, re.S)
+        if use:
+            names += [name if len(path) == 1 or path[0] in ("crate", "self", "super") or path[0] not in CRATE_ROOTS
+                      else f"{path[0]}::{name}" for path, name in use_leaves(use.group(1))]
+        elif DECLARATION.match(item):
+            names.append(DECLARATION.match(item).group(1))
+    return names
+
+
+def root_items(crate):
+    """The names at a crate's root, read from its `lib.rs`: its `pub use` leaves and its own `pub`
+    items. rustfmt (`cargo fmt --check` in CI) starts every root item at the line's start, and
+    indents everything nested in one."""
+    source = CRATE_ROOTS[crate].read_text()
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    source = re.sub(r"//.*", "", source)
+    items = [m.group(0) for m in re.finditer(r"^pub\s+use\b[^;]*;|^pub\b.*", source, re.M)]
+    return declared(items)
+
+
+def api_differences():
+    """The root items of each crate that the API page leaves out or names wrongly."""
+    text = (SRC / API_PAGE).read_text()
+    sections = re.split(r"^## `(\w+)`\s*$", text, flags=re.M)
+    on_page = dict(zip(sections[1::2], sections[2::2]))
+    differ = []
+    for crate in CRATE_ROOTS:
+        if crate not in on_page:
+            differ.append(f"{API_PAGE} has no `## `{crate}`` section")
+            continue
+        page = declared(re.findall(r"^- `(pub [^`]+)`", on_page[crate], re.M))
+        source = root_items(crate)
+        twice = sorted({name for name in page if page.count(name) > 1})
+        missing, extra = sorted(set(source) - set(page)), sorted(set(page) - set(source))
+        if missing or extra or twice:
+            differ.append(f"`{crate}`: missing {missing}, extra {extra}, listed twice {twice}")
+    return differ
+
+
 def pages():
     """The pages `SUMMARY.md` links, in order, with the section each is under."""
     section = "Start here"
@@ -141,7 +234,9 @@ def about():
     major, minor, _ = workspace["package"]["version"].split(".")
     gpui, platform = pin()
     version = f"{major}.{minor}"
+    api = next(title for _, title, page in pages() if page == API_PAGE)
     notes = [
+        f"Start with [{api}]({SITE}{API_PAGE}): every public item of both crates with its signature. Each item's doc comment is on docs.rs: [ginga]({DOCS_RS['ginga']}) and [ginga-gpui]({DOCS_RS['ginga_gpui']}).",
         f'Add the engine with `ginga = "{version}"`.',
         f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = {json.dumps(platform["features"])} }}`. The adapter pins this GPUI: an app must use the same one, or the compiler says "expected `Pixels`, found `Pixels`".',
         f'GPUI {gpui["version"].lstrip("=")} starts its reduced-motion flag off and never reads the desktop\'s setting: the app turns it on with `cx.set_reduce_motion(true)`, and the adapter follows it.',
@@ -198,6 +293,10 @@ def main():
     named = {page for _, _, page in summary}
     if named != set(ABOUT_PAGE):
         sys.exit(f"ABOUT_PAGE and SUMMARY.md differ: missing {sorted(named - set(ABOUT_PAGE))}, extra {sorted(set(ABOUT_PAGE) - named)}")
+
+    differ = api_differences()
+    if differ:
+        sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differ))
 
     pitch, notes = about()
     index = [f"# ginga\n\n> {pitch}\n"] + [f"- {note}" for note in notes]

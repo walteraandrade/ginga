@@ -28,6 +28,7 @@
 
 # Reference
 
+- [The API at a glance](api.md)
 - [What it costs](cost.md)
 - [Coming from Motion, SwiftUI or Compose](coming-from.md)
 - [What it does not do yet](not-yet.md)

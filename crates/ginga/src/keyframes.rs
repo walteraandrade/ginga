@@ -342,7 +342,9 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
 
     /// How long one round takes: the time of the last stop.
     fn round_length(&self) -> Duration {
-        self.stops.last().map_or(Duration::ZERO, |kept| kept.stop.at)
+        self.stops
+            .last()
+            .map_or(Duration::ZERO, |kept| kept.stop.at)
     }
 
     /// The value `at` into a round played forward.
@@ -372,11 +374,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         };
         let eased = to.0.easing.at(progress.clamp(0.0, 1.0));
         let mut value = *from.1;
-        for (place, target) in value
-            .as_mut()
-            .iter_mut()
-            .zip(to.1.as_ref())
-        {
+        for (place, target) in value.as_mut().iter_mut().zip(to.1.as_ref()) {
             *place += (target - *place) * eased;
         }
         T::from_channels(value)
@@ -698,7 +696,12 @@ ms           value
         let past = fits + Duration::from_nanos(1);
         let period = ms(1_200);
         let nanos = period.as_nanos();
-        for since in [fits - Duration::from_nanos(1), fits, past, Duration::MAX] {
+        for since in [
+            Duration::from_nanos(u64::MAX - 1),
+            fits,
+            past,
+            Duration::MAX,
+        ] {
             let (whole, left) = split(since, period);
             assert_eq!(whole, since.as_nanos() / nanos, "{since:?}");
             assert_eq!(left.as_nanos(), since.as_nanos() % nanos, "{since:?}");

@@ -64,7 +64,16 @@ def pin():
     """The workspace's `gpui` and the adapter's `gpui_platform`, as an app writes them."""
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
     adapter = tomllib.loads((ROOT / "crates/ginga-gpui/Cargo.toml").read_text())
-    platform = adapter["target"]['cfg(target_os = "linux")']["dev-dependencies"]["gpui_platform"]
+    tables = [workspace, adapter] + list(adapter.get("target", {}).values())
+    found = [
+        table[kind]["gpui_platform"]
+        for table in tables
+        for kind in ("dependencies", "dev-dependencies")
+        if isinstance(table.get(kind, {}).get("gpui_platform"), dict)
+    ]
+    if not found:
+        sys.exit("No `gpui_platform = { package = .., version = .. }` in the workspace's or the adapter's dependencies")
+    platform = found[0]
     gpui = workspace["dependencies"]["gpui"]
     return (
         {"package": gpui["package"], "version": gpui["version"]},

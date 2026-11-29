@@ -434,6 +434,8 @@ impl<K, T> Old<K, T> {
         while self.staying < self.entries.len()
             && !(self.stays[self.staying] && self.entries[self.staying].is_some())
         {
+            #[cfg(test)]
+            tests::visit();
             self.staying += 1;
         }
         self.staying
@@ -447,6 +449,8 @@ impl<K, T> Old<K, T> {
             .iter_mut()
             .zip(&self.stays[from..until])
         {
+            #[cfg(test)]
+            tests::visit();
             if *stays {
                 continue;
             }
@@ -997,6 +1001,14 @@ ms        3       1       2
 
     std::thread_local! {
         static COMPARISONS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+        static VISITS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    }
+
+    /// Counts, on this thread, one old entry that `Old::release` or
+    /// `Old::next_staying` looked at, so a test sees the marks move forward
+    /// only: going back would look at entries again.
+    pub(super) fn visit() {
+        VISITS.set(VISITS.get() + 1);
     }
 
     /// A key that counts, on this thread, how many times it is compared.
@@ -1010,23 +1022,37 @@ ms        3       1       2
         }
     }
 
-    /// How many key comparisons one `sync` of a list holding `0..len` to
-    /// `keys` takes, and the keys drawn just after it.
-    fn comparisons(len: u32, keys: impl IntoIterator<Item = u32>) -> (usize, Vec<(u32, Phase)>) {
+    /// What one `sync` of a list holding `0..len` to `keys` costs, and the
+    /// keys drawn just after it.
+    struct Cost {
+        /// Key comparisons.
+        comparisons: usize,
+        /// Old entries `Old::release` and `Old::next_staying` looked at.
+        visits: usize,
+        drawn: Vec<(u32, Phase)>,
+    }
+
+    fn cost(len: u32, keys: impl IntoIterator<Item = u32>) -> Cost {
         let mut rows = PresenceList::new();
         rows.sync((0..len).map(|key| (Counted(key), ())), in_out(), ms(0));
         COMPARISONS.set(0);
+        VISITS.set(0);
         rows.sync(
             keys.into_iter().map(|key| (Counted(key), ())),
             in_out(),
             ms(1_000),
         );
-        let count = COMPARISONS.get();
+        let comparisons = COMPARISONS.get();
+        let visits = VISITS.get();
         let drawn = rows
             .frame(ms(1_050))
             .map(|row| (row.key.0, row.phase))
             .collect();
-        (count, drawn)
+        Cost {
+            comparisons,
+            visits,
+            drawn,
+        }
     }
 
     #[test]
@@ -1035,7 +1061,11 @@ ms        3       1       2
             let bound = 3 * len as usize;
             let present = |key| (key, Phase::Present);
 
-            let (count, drawn) = comparisons(len, (len..=len).chain(0..len));
+            let Cost {
+                comparisons: count,
+                drawn,
+                ..
+            } = cost(len, (len..=len).chain(0..len));
             assert!(
                 count <= bound,
                 "insert at the front of {len}: {count} comparisons"
@@ -1047,7 +1077,11 @@ ms        3       1       2
             assert_eq!(drawn, expected);
 
             let middle = len / 2;
-            let (count, drawn) = comparisons(len, (0..len).filter(|key| *key != middle));
+            let Cost {
+                comparisons: count,
+                drawn,
+                ..
+            } = cost(len, (0..len).filter(|key| *key != middle));
             assert!(
                 count <= bound,
                 "remove from the middle of {len}: {count} comparisons"
@@ -1063,13 +1097,49 @@ ms        3       1       2
                 .collect();
             assert_eq!(drawn, expected);
 
-            let (count, drawn) = comparisons(len, 0..=len);
+            let Cost {
+                comparisons: count,
+                drawn,
+                ..
+            } = cost(len, 0..=len);
             assert!(count <= bound, "append to {len}: {count} comparisons");
             let expected: Vec<_> = (0..len)
                 .map(present)
                 .chain([(len, Phase::Entering)])
                 .collect();
             assert_eq!(drawn, expected);
+        }
+    }
+
+    #[test]
+    fn the_marks_of_a_sync_look_at_each_old_entry_once_or_twice() {
+        for len in [1_000, 4_000] {
+            let size = len as usize;
+
+            // Each item puts back the entries before its own, from where the
+            // last one stopped: one look at each entry, the last by the end.
+            let insert = cost(len, (len..=len).chain(0..len));
+            assert_eq!(insert.visits, size, "insert at the front of {len}");
+
+            // The front walk takes the first half; the rest is looked at once.
+            let middle = len / 2;
+            let remove = cost(len, (0..len).filter(|key| *key != middle));
+            assert_eq!(remove.visits, size / 2, "remove from the middle of {len}");
+
+            // A new key before each old one: each new key steps the next
+            // staying entry over the one just taken, and each old key puts
+            // that one back, so two looks at each entry but the last, which
+            // only the end looks at.
+            let interleaved = cost(len, (0..len).flat_map(|key| [len + key, key]));
+            assert_eq!(
+                interleaved.visits,
+                2 * size - 1,
+                "a new key before each of {len}"
+            );
+            let expected: Vec<_> = (0..len)
+                .flat_map(|key| [(len + key, Phase::Entering), (key, Phase::Present)])
+                .collect();
+            assert_eq!(interleaved.drawn, expected);
         }
     }
 }

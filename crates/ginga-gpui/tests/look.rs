@@ -423,9 +423,9 @@ fn under_reduced_motion_a_look_keeps_its_fade_and_drops_its_movement(cx: &mut Te
 #[deny(unfulfilled_lint_expectations)]
 fn a_look_left_unused_must_warn_and_never_moves(cx: &mut TestAppContext) {
     let state = LookState::default();
-    // `#[must_use]` on `Looked` warns here. The `#[expect]` is the guard, and only
-    // `cargo clippy -- -D warnings` fails without the warning; the assert checks
-    // that a look never drawn leaves its state empty.
+    // `#[must_use]` on `Looked` warns here. The `#[expect]` is the guard: without
+    // the warning, `deny` fails the build, under `cargo test` as under clippy. The
+    // assert checks that a look never drawn leaves its state empty.
     #[expect(unused_must_use, reason = "an element that is never drawn must warn")]
     div().look_with(&state, Look::new().width(100.), glide());
     assert!(cx.update(|cx| state.inspect(cx)).is_none(), "never drawn");

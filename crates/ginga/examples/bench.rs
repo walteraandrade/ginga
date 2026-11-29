@@ -435,6 +435,20 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+/// Plays one round of the case `name` and gives its nanoseconds per frame.
+/// It fails if the round allocated and the case does not say it does, in the
+/// timed bench as under `--ir`.
+fn play(name: &str, allocates: bool, round: &mut Round) -> f64 {
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let ns = (round.run)();
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    assert!(
+        allocates || allocations == 0,
+        "{name:?} allocated {allocations} times while it was timed"
+    );
+    ns
+}
+
 fn main() {
     let mut cases = cases();
     let mut args = std::env::args().skip(1);
@@ -458,13 +472,7 @@ fn main() {
         let round = round
             .as_mut()
             .unwrap_or_else(|| panic!("{name:?} has no {which} round"));
-        let before = ALLOCATIONS.load(Ordering::Relaxed);
-        black_box((round.run)());
-        let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
-        assert!(
-            case.allocates || allocations == 0,
-            "{name:?} allocated {allocations} times while it was timed"
-        );
+        black_box(play(case.name, case.allocates, round));
         println!("{}", round.frames);
         return;
     }
@@ -474,7 +482,7 @@ fn main() {
         for (case, best) in cases.iter_mut().zip(&mut best) {
             for (round, best) in [&mut case.moving, &mut case.settled].into_iter().zip(best) {
                 if let Some(round) = round {
-                    let ns = (round.run)();
+                    let ns = play(case.name, case.allocates, round);
                     *best = Some(best.map_or(ns, |old| old.min(ns)));
                 }
             }

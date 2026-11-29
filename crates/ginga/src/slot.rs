@@ -218,6 +218,7 @@ impl<T: PartialEq> Slot<T> {
     /// assert_eq!(toast.take_gone(), Some("Saved"));
     /// assert_eq!(toast.take_gone(), None, "once");
     /// ```
+    #[must_use = "the content is handed back only once; a dropped one is lost"]
     pub fn take_gone(&mut self) -> Option<T> {
         let gone = self.gone[0].take();
         self.gone.rotate_left(1);
@@ -524,6 +525,18 @@ mod tests {
         assert_eq!(all_gone(&mut slot), ["one"]);
         slot.frame(ms(300));
         assert_eq!(all_gone(&mut slot), [] as [&str; 0], "once");
+    }
+
+    #[test]
+    fn content_dropped_unread_is_not_handed_back_again() {
+        let mut slot = Slot::new(Swap::Sync);
+        slot.show("one", ways(), ms(0));
+        slot.hide(Tween::new(ms(100), Easing::Linear), ms(100));
+        slot.frame(ms(200));
+        // `#[must_use]` warns here; without the warning, the expectation fails clippy.
+        #[expect(unused_must_use, reason = "dropped content must warn")]
+        slot.take_gone();
+        assert_eq!(all_gone(&mut slot), [] as [&str; 0], "lost for good");
     }
 
     #[test]

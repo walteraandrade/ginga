@@ -21,7 +21,7 @@ use crate::{Animate, Clock};
 ///
 /// // While rendering:
 /// let opacity = self.breath.frame(window, cx);
-/// mark().opacity(opacity)
+/// div().size_2().rounded_full().bg(rgb(0x3b6ef5)).opacity(opacity)
 /// ```
 ///
 /// They start on the first frame that draws them; [`restart`](Self::restart)

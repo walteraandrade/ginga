@@ -80,7 +80,7 @@ Types are in `code`. Unless it says otherwise, a type is in the engine, `ginga`;
 
 ## Motion as text
 
-**Trace** (`Trace`). A motion written down: its samples at regular times until it settles, one row each, printed as text. How a test, a log or an agent checks motion without a screen.
+**Trace** (`Trace`). A motion written down: its samples at regular times until it settles, it reaches 2,000 rows or time runs out (`Trace::of` says how), one row each, printed as text. How a test, a log or an agent checks motion without a screen.
 
 **Row** (`Row`). One line of a trace: a time, the value of each channel, and whether it is settled.
 

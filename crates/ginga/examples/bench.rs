@@ -345,7 +345,7 @@ fn mapped() -> Case {
         Duration::ZERO,
     );
     case("map to a color, sample", motion.settles_at(), move |now| {
-        black_box(map.of(black_box(&motion)).sample(now));
+        black_box(black_box(&map).of(black_box(&motion)).sample(now));
     })
 }
 

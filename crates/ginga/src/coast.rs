@@ -103,11 +103,11 @@ impl Coast {
         T::from_channels(rest)
     }
 
-    /// How far a channel still has to go `seconds` after it was let go with
-    /// `speed`, and its speed then.
-    pub(crate) fn left(self, speed: f32, seconds: f32) -> (f32, f32) {
-        let decay = (-self.rate * seconds).exp();
-        (speed / self.rate * decay, speed * decay)
+    /// How far a channel of a coast at `rate` still has to go `seconds`
+    /// after it was let go with `speed`, and its speed then.
+    pub(crate) fn left(rate: f32, speed: f32, seconds: f32) -> (f32, f32) {
+        let decay = (-rate * seconds).exp();
+        (speed / rate * decay, speed * decay)
     }
 
     /// How long a channel let go with `speed` takes to come within

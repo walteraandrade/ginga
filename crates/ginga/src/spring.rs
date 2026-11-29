@@ -213,35 +213,21 @@ impl Spring {
         !self.omega.is_finite()
     }
 
-    /// The spring's shape `seconds` after it was released. The costly math
-    /// happens once here, whatever the number of channels.
-    pub(crate) fn phase(self, seconds: f32) -> Phase {
-        let (w, z, t) = (self.omega, self.zeta, seconds);
+    /// What of the spring's closed form depends on the spring alone, worked
+    /// out once when a target is set: its `sqrt` is not paid again each frame.
+    pub(crate) fn shape(self) -> Shape {
+        let (w, z) = (self.omega, self.zeta);
         if (z - 1.0).abs() < CRITICAL_BAND {
-            Phase::Critical {
-                w,
-                t,
-                decay: (-w * t).exp(),
-            }
+            Shape::Critical { w }
         } else if z < 1.0 {
-            let wd = w * (1.0 - z * z).sqrt();
-            let (sin, cos) = (wd * t).sin_cos();
-            Phase::Under {
+            Shape::Under {
                 zw: z * w,
-                wd,
-                decay: (-z * w * t).exp(),
-                sin,
-                cos,
+                wd: w * (1.0 - z * z).sqrt(),
             }
         } else {
             let root = w * (z * z - 1.0).sqrt();
             let (slow, fast) = overdamped_roots(w, z, root);
-            Phase::Over {
-                slow,
-                fast,
-                slow_decay: (slow * t).exp(),
-                fast_decay: (fast * t).exp(),
-            }
+            Shape::Over { slow, fast }
         }
     }
 
@@ -281,6 +267,58 @@ fn overdamped_roots(w: f32, z: f32, root: f32) -> (f32, f32) {
     (slow, fast)
 }
 
+/// A spring's constants: how fast it turns, rings and dies out. They hang on
+/// the spring alone, so a motion keeps them from the change of course on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Shape {
+    Critical { w: f32 },
+    Under { zw: f32, wd: f32 },
+    Over { slow: f32, fast: f32 },
+}
+
+impl Shape {
+    /// The one number a channel released `offset` away from its target at
+    /// `velocity` adds to the shape. It hangs on the release alone, so it is
+    /// worked out once, and [`Phase::left`] and [`Phase::apply`] take it.
+    pub(crate) fn coefficient(self, offset: f32, velocity: f32) -> f32 {
+        match self {
+            Self::Critical { w } => velocity + w * offset,
+            Self::Under { zw, wd } => (velocity + zw * offset) / wd,
+            Self::Over { slow, fast } => (velocity - fast * offset) / (slow - fast),
+        }
+    }
+
+    /// The spring `seconds` after it was released. The costly math happens
+    /// once here, whatever the number of channels: an `exp`, and a `sin_cos`
+    /// when it rings.
+    pub(crate) fn phase(self, seconds: f32) -> Phase {
+        let t = seconds;
+        match self {
+            Self::Critical { w } => Phase::Critical {
+                w,
+                t,
+                decay: (-w * t).exp(),
+            },
+            Self::Under { zw, wd } => {
+                let (sin, cos) = (wd * t).sin_cos();
+                Phase::Under {
+                    zw,
+                    wd,
+                    decay: (-zw * t).exp(),
+                    sin,
+                    cos,
+                }
+            }
+            Self::Over { slow, fast } => Phase::Over {
+                slow,
+                fast,
+                slow_decay: (slow * t).exp(),
+                fast_decay: (fast * t).exp(),
+            },
+        }
+    }
+}
+
 /// A spring at one instant, ready to be applied to any number of channels.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Phase {
@@ -306,44 +344,35 @@ pub(crate) enum Phase {
 
 impl Phase {
     /// The distance to the target of a channel released `offset` away from
-    /// its target at `velocity`. The first half of [`Phase::apply`], for a
-    /// frame that only draws: the velocity costs as much again.
+    /// its target, with the [`Shape::coefficient`] of its release. The first
+    /// half of [`Phase::apply`], for a frame that only draws: the velocity
+    /// costs as much again.
     ///
     /// It repeats `apply`'s arithmetic, operation for operation, so the two
     /// agree to the bit; a test checks it. Sharing the code through a helper
     /// cost a four-channel frame 252 instructions against 165 (valgrind), so
     /// the copy stays: change both together.
-    pub(crate) fn left(&self, offset: f32, velocity: f32) -> f32 {
+    pub(crate) fn left(&self, offset: f32, coefficient: f32) -> f32 {
         match *self {
-            Self::Critical { w, t, decay } => (offset + (velocity + w * offset) * t) * decay,
+            Self::Critical { t, decay, .. } => (offset + coefficient * t) * decay,
             Self::Under {
-                zw,
-                wd,
-                decay,
-                sin,
-                cos,
-            } => {
-                let b = (velocity + zw * offset) / wd;
-                decay * (offset * cos + b * sin)
-            }
+                decay, sin, cos, ..
+            } => decay * (offset * cos + coefficient * sin),
             Self::Over {
-                slow,
-                fast,
                 slow_decay,
                 fast_decay,
-            } => {
-                let c1 = (velocity - fast * offset) / (slow - fast);
-                c1 * slow_decay + (offset - c1) * fast_decay
-            }
+                ..
+            } => coefficient * slow_decay + (offset - coefficient) * fast_decay,
         }
     }
 
     /// The distance to the target and the velocity of a channel released
-    /// `offset` away from its target at `velocity`.
-    pub(crate) fn apply(&self, offset: f32, velocity: f32) -> (f32, f32) {
+    /// `offset` away from its target, with the [`Shape::coefficient`] of its
+    /// release.
+    pub(crate) fn apply(&self, offset: f32, coefficient: f32) -> (f32, f32) {
         match *self {
             Self::Critical { w, t, decay } => {
-                let b = velocity + w * offset;
+                let b = coefficient;
                 let reach = offset + b * t;
                 (reach * decay, (b - w * reach) * decay)
             }
@@ -354,7 +383,7 @@ impl Phase {
                 sin,
                 cos,
             } => {
-                let b = (velocity + zw * offset) / wd;
+                let b = coefficient;
                 (
                     decay * (offset * cos + b * sin),
                     decay * ((b * wd - zw * offset) * cos - (offset * wd + zw * b) * sin),
@@ -366,7 +395,7 @@ impl Phase {
                 slow_decay,
                 fast_decay,
             } => {
-                let c1 = (velocity - fast * offset) / (slow - fast);
+                let c1 = coefficient;
                 let c2 = offset - c1;
                 (
                     c1 * slow_decay + c2 * fast_decay,
@@ -382,7 +411,16 @@ mod tests {
     use super::*;
 
     fn at(spring: Spring, seconds: f32) -> (f32, f32) {
-        spring.phase(seconds).apply(-100.0, 0.0)
+        released(spring, seconds, -100.0, 0.0)
+    }
+
+    /// The distance and the velocity `seconds` after a channel was released
+    /// `offset` away from its target at `velocity`.
+    fn released(spring: Spring, seconds: f32, offset: f32, velocity: f32) -> (f32, f32) {
+        let shape = spring.shape();
+        shape
+            .phase(seconds)
+            .apply(offset, shape.coefficient(offset, velocity))
     }
 
     fn over() -> Spring {
@@ -495,7 +533,7 @@ mod tests {
     #[test]
     fn every_kind_of_spring_starts_where_it_was_released() {
         for spring in [Spring::SMOOTH, Spring::BOUNCY, over()] {
-            let (offset, velocity) = spring.phase(0.0).apply(-100.0, 30.0);
+            let (offset, velocity) = released(spring, 0.0, -100.0, 30.0);
             assert!((offset + 100.0).abs() < 1e-3, "{spring:?}");
             assert!((velocity - 30.0).abs() < 1e-2, "{spring:?}");
         }
@@ -527,11 +565,13 @@ mod tests {
     fn the_distance_alone_is_the_distance_with_the_velocity() {
         for spring in [Spring::SMOOTH, Spring::BOUNCY, over()] {
             for seconds in [0.0, 0.05, 0.1, 0.2, 0.7] {
-                let phase = spring.phase(seconds);
+                let shape = spring.shape();
+                let phase = shape.phase(seconds);
                 for (offset, velocity) in [(-100.0, 0.0), (0.0, 900.0), (40.0, -2000.0)] {
+                    let coefficient = shape.coefficient(offset, velocity);
                     assert_eq!(
-                        phase.left(offset, velocity),
-                        phase.apply(offset, velocity).0,
+                        phase.left(offset, coefficient),
+                        phase.apply(offset, coefficient).0,
                         "{spring:?} at {seconds}"
                     );
                 }
@@ -564,7 +604,7 @@ mod tests {
                 assert!(settle < 10.0, "{spring:?} takes {settle}s");
                 for step in 0..200 {
                     let later = settle + step as f32 / 100.0;
-                    let (left, _) = spring.phase(later).apply(offset, velocity);
+                    let (left, _) = released(spring, later, offset, velocity);
                     assert!(
                         left.abs() <= 0.1 + 1e-3,
                         "{spring:?}: {left} left at {later}s"

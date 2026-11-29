@@ -47,6 +47,7 @@ ginga's memory, for agents and people: what earlier sessions decided and found, 
 - [[codebase/testing-the-adapter]]: GPUI's test platform: no display, a clock the test moves, exact values.
 - [[codebase/no-alloc-counts-one-thread]]: the allocation test counts the test's own thread only.
 - [[codebase/bouncy-spring-bench-and-code-layout]]: why the bouncy one-channel spring benchmarks slow (#6).
+- [[codebase/what-a-motion-frame-costs]]: what a spring keeps from its change of course, why a settled frame returns first, and how to measure without a shared target (#103).
 - [[codebase/what-a-cached-view-saves]]: render, layout and paint, not the scene's trip to the GPU.
 - [[codebase/recording-a-gallery-page]]: how a recording drives the gallery, and why it must never block the main thread.
 - [[codebase/a-look-on-an-element]]: where an element's look motion lives, and how each value is applied.

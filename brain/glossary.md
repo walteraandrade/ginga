@@ -28,6 +28,8 @@ Types are in `code`. Unless it says otherwise, a type is in the engine, `ginga`;
 
 **Stiffness, damping and mass** (`Spring::physical`). A spring as physics gives it, the way Motion (the JavaScript library) and react-spring take it (react-spring's *tension* is the stiffness, its *friction* the damping). The same spring as a response and a bounce: response = 2π·√(mass / stiffness); the damping ratio ζ = damping / (2·√(stiffness·mass)) is 1 − bounce up to one, and 1 / (1 + bounce) past it. No damping does not build: such a spring never stops.
 
+**Shape and coefficient** (`spring::Shape`, `Shape::coefficient`, inside the engine). What a spring's closed form needs that does not change until the next change of course: the shape is the spring's own constants (`w` when critical, `zw` and `wd` when it rings, the `slow` and `fast` rates when over-damped), and each channel's coefficient folds its release offset and speed into one number. A motion keeps both from the change of course on, so a frame pays no `sqrt` and no division. *Not an easing*, which is the shape of a tween.
+
 **Bounce.** How far a spring passes its target before it comes back: `0.0` not at all, `0.3` playfully, a negative bounce slower and flatter. Strictly between `-1.0` and `1.0`; anything else does not build (`SpringError`).
 
 **Tween** (`Tween`). A transition with a fixed duration and an easing. A tween that changes course starts over from where the value is.

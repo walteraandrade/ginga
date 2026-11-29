@@ -388,14 +388,13 @@ fn match_keys<K: PartialEq, T, U>(
 ) -> (Vec<bool>, Vec<Option<usize>>) {
     let mut known = vec![None; incoming.len()];
     let mut cursor = 0;
-    let len = incoming.len();
     let stays = old
         .iter()
         .enumerate()
         .map(|(index, entry)| {
-            let found = (0..len)
-                .map(|step| (cursor + step) % len)
-                .find(|&at| known[at].is_none() && incoming[at].0 == entry.key);
+            let found = (cursor..incoming.len())
+                .chain(0..cursor)
+                .find(|&at| incoming[at].0 == entry.key && known[at].is_none());
             if let Some(at) = found {
                 known[at] = Some(index);
                 cursor = at + 1;

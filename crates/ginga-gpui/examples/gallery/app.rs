@@ -323,8 +323,9 @@ fn open(cx: &mut App, chosen: Option<&str>) -> Entity<Gallery> {
 /// Records page `name` into `folder`: frames, then a contact sheet.
 fn record(name: String, folder: PathBuf) {
     gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
-        // A recording shows the motion whatever the desktop's setting, which
-        // xvfb-run passes on from the caller's session.
+        // GPUI 0.3.12 starts reduced motion off and never reads the desktop's
+        // setting; off on purpose, so a recording shows the motion even if a
+        // later GPUI reads it.
         cx.set_reduce_motion(false);
         let gallery = open(cx, Some(&name));
         let timer = cx.background_executor().clone();

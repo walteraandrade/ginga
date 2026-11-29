@@ -28,14 +28,14 @@ use crate::Clock;
 /// # use ginga_gpui::{Look, LookExt, Order, Spring, Variant};
 /// # use gpui::{Context, IntoElement, ParentElement, Render, Window, div};
 /// #[derive(Clone, Copy, PartialEq)]
-/// enum Menu { Hidden, Shown }
+/// enum Menu { Closed, Open }
 ///
 /// # struct Menus { menu: Variant<Menu> }
 /// # impl Menus {
 /// # fn new() -> Self {
 /// # let ms = Duration::from_millis;
 /// // In the view's state:
-/// let menu = Variant::new(Menu::Hidden).stagger(ms(40)).order(Order::ParentFirst);
+/// let menu = Variant::new(Menu::Closed).stagger(ms(40)).order(Order::ParentFirst);
 /// # Self { menu }
 /// # }
 /// # }
@@ -43,12 +43,12 @@ use crate::Clock;
 /// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 ///
 /// // While rendering:
-/// let shown = self.menu.name() == Menu::Shown;
+/// let open = self.menu.name() == Menu::Open;
 /// div()
-///     .look("menu", Look::new().opacity(if shown { 1. } else { 0. }), Spring::SNAPPY)
+///     .look("menu", Look::new().opacity(if open { 1. } else { 0. }), Spring::SNAPPY)
 ///     .leads(&self.menu)
 ///     .children((0..3).map(|n| {
-///         let row = if shown { Look::new().offset(0., 0.).opacity(1.) } else { Look::new().offset(0., 8.).opacity(0.) };
+///         let row = if open { Look::new().offset(0., 0.).opacity(1.) } else { Look::new().offset(0., 8.).opacity(0.) };
 ///         div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n)
 ///     }))
 /// # }
@@ -57,7 +57,7 @@ use crate::Clock;
 /// # fn open(&mut self, cx: &mut Context<Self>) {
 ///
 /// // On a click:
-/// self.menu.set(Menu::Shown, cx);
+/// self.menu.set(Menu::Open, cx);
 /// # }
 /// # }
 /// ```
@@ -140,14 +140,14 @@ impl<N: Copy + PartialEq + 'static> Variant<N> {
     /// # use ginga_gpui::{Order, Variant};
     /// # use gpui::Context;
     /// # #[derive(Clone, Copy, PartialEq)]
-    /// # enum Menu { Hidden, Shown }
+    /// # enum Menu { Closed, Open }
     /// # struct Menus { menu: Variant<Menu> }
     /// # impl Menus {
     /// # fn toggle(&mut self, cx: &mut Context<Self>) {
     /// // On a click:
     /// let (name, order) = match self.menu.name() {
-    ///     Menu::Hidden => (Menu::Shown, Order::ParentFirst),
-    ///     Menu::Shown => (Menu::Hidden, Order::ChildrenFirst),
+    ///     Menu::Closed => (Menu::Open, Order::ParentFirst),
+    ///     Menu::Open => (Menu::Closed, Order::ChildrenFirst),
     /// };
     /// self.menu.set_in_order(name, order, cx);
     /// # }

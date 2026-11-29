@@ -25,7 +25,7 @@ use crate::{Animate, Clock, reduced};
 /// ])?
 /// .forever()
 /// .mirrored()
-/// .at_most_every(ms(33));
+/// .at_most_every(ms(30));
 /// # Ok(Self { breath })
 /// # }
 /// # }

@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{Motion, Sample, Transition};
+use crate::{Motion, Transition};
 
 /// How something arrives and how it leaves.
 ///
@@ -172,32 +172,15 @@ impl<T> Presence<T> {
     /// call a frame needs: it also lets go of content whose way out is over.
     pub fn frame(&mut self, now: Duration) -> Option<Shown<'_, T>> {
         // A presence alone has no one to hand what it let go.
-        let (gone, amount) = self.read_and_let_go(now);
-        drop(gone);
-        self.shown(amount?)
+        drop(self.let_go(now));
+        self.sample(now)
     }
 
-    /// Drops the content if its way out is over at `now`, and hands it back.
-    /// It reads the amount only for content on its way out.
+    /// Drops the content if its way out is over at `now`. It asks only when
+    /// the way out ends, not where the amount is, so a frame that lets go
+    /// and then samples reads the amount once.
     pub(crate) fn let_go(&mut self, now: Duration) -> Option<T> {
-        if self.wanted {
-            return None;
-        }
-        let amount = self.amount_at(now)?;
-        self.let_go_at(amount)
-    }
-
-    /// Reads the amount at `now`, once, for a frame to draw with, and lets go
-    /// of the content as [`let_go`](Self::let_go) does. Gives what it let go
-    /// and the amount, `None` when there is no content to read it for.
-    pub(crate) fn read_and_let_go(&mut self, now: Duration) -> (Option<T>, Option<Sample<f32>>) {
-        let amount = self.amount_at(now);
-        (amount.and_then(|amount| self.let_go_at(amount)), amount)
-    }
-
-    /// Drops the content if, with the amount at `amount`, its way out is over.
-    fn let_go_at(&mut self, amount: Sample<f32>) -> Option<T> {
-        if !self.wanted && amount.settled {
+        if !self.wanted && self.amount.has_settled(now) {
             self.content.take()
         } else {
             None
@@ -207,19 +190,8 @@ impl<T> Presence<T> {
     /// What to draw at `now`, without changing anything.
     #[must_use]
     pub fn sample(&self, now: Duration) -> Option<Shown<'_, T>> {
-        self.shown(self.amount_at(now)?)
-    }
-
-    /// The amount at `now`, or `None`, without reading it, when there is no
-    /// content.
-    fn amount_at(&self, now: Duration) -> Option<Sample<f32>> {
-        self.content.as_ref()?;
-        Some(self.amount.sample(now))
-    }
-
-    /// What to draw when the amount is `amount`.
-    pub(crate) fn shown(&self, amount: Sample<f32>) -> Option<Shown<'_, T>> {
         let content = self.content.as_ref()?;
+        let amount = self.amount.sample(now);
         let phase = match (self.wanted, amount.settled) {
             (true, true) => Phase::Present,
             (true, false) => Phase::Entering,
@@ -448,15 +420,15 @@ mod tests {
             seen.push((now, framed, crate::motion::samples()));
             assert_eq!(framed, sampled, "at {now}");
         }
-        // Each frame reads the amount once while there is content; those after
-        // it is let go read nothing.
+        // Each frame reads the amount once while there is something to draw;
+        // the frame that lets go, and those after, read nothing.
         assert_eq!(
             seen,
             [
                 (50, Some((Phase::Entering, 0.5)), 1),
                 (100, Some((Phase::Present, 1.0)), 1),
                 (250, Some((Phase::Exiting, 0.5)), 1),
-                (300, None, 1),
+                (300, None, 0),
                 (350, None, 0),
             ]
         );

@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{InOut, Presence, Sample, Shown};
+use crate::{InOut, Presence, Shown};
 
 /// How a [`Slot`] swaps one content for another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,10 +61,6 @@ pub struct Slot<T> {
 
 /// How many let-go contents a slot keeps: as many as one call can let go.
 const GONE: usize = 3;
-
-/// The index of what arrives or is here among a slot's presences, after the
-/// two that leave.
-const CURRENT: usize = 2;
 
 impl<T: PartialEq> Default for Slot<T> {
     fn default() -> Self {
@@ -174,48 +170,18 @@ impl<T: PartialEq> Slot<T> {
     /// until its wait is over. Like [`Presence::frame`], it lets go of content
     /// whose way out is over.
     pub fn frame(&mut self, now: Duration) -> [Option<Shown<'_, T>>; 3] {
-        let waiting = self.waiting(now);
-        let first = self.read_and_let_go(0, now);
-        let second = self.read_and_let_go(1, now);
-        // Content that waits is not drawn. Wanted, it has nothing to let go
-        // and its amount is not read; hidden later than `now`, it is let go
-        // as anything else.
-        let current = if waiting && self.current.is_wanted() {
-            None
-        } else {
-            self.read_and_let_go(CURRENT, now).filter(|_| !waiting)
-        };
-        [
-            first.and_then(|amount| self.leaving[0].shown(amount)),
-            second.and_then(|amount| self.leaving[1].shown(amount)),
-            current.and_then(|amount| self.current.shown(amount)),
-        ]
+        self.let_go(now);
+        self.sample(now)
     }
 
     /// Drops the contents whose way out is over at `now`.
     fn let_go(&mut self, now: Duration) {
-        for index in 0..=CURRENT {
-            let gone = self.presence(index).let_go(now);
+        for index in 0..self.leaving.len() {
+            let gone = self.leaving[index].let_go(now);
             self.keep_gone(gone);
         }
-    }
-
-    /// Reads the amount of presence `index` at `now`, once, and lets go of
-    /// its content if its way out is over, keeping what it let go. Gives the
-    /// amount, `None` when it holds no content.
-    fn read_and_let_go(&mut self, index: usize, now: Duration) -> Option<Sample<f32>> {
-        let (gone, amount) = self.presence(index).read_and_let_go(now);
+        let gone = self.current.let_go(now);
         self.keep_gone(gone);
-        amount
-    }
-
-    /// The presences in the order a frame lets go of them and draws them:
-    /// what leaves, the oldest first, then [`CURRENT`], what arrives or is here.
-    fn presence(&mut self, index: usize) -> &mut Presence<T> {
-        match index {
-            CURRENT => &mut self.current,
-            _ => &mut self.leaving[index],
-        }
     }
 
     /// Content shown during a wait does not arrive until it is over.
@@ -641,8 +607,9 @@ mod tests {
         slot.show("one", ways(), ms(0));
         slot.show("two", ways(), ms(100));
         slot.show("three", ways(), ms(150));
-        // Each content held is read once, the last frame of its way out too.
-        for (now, held) in [(160, 3), (220, 3), (260, 2)] {
+        // Each content drawn is read once; one whose way out is over is let
+        // go without being read.
+        for (now, drawn) in [(160, 3), (220, 2), (260, 1)] {
             let sampled = slot
                 .sample(ms(now))
                 .map(|shown| shown.map(|s| (s.phase, s.progress)));
@@ -650,7 +617,8 @@ mod tests {
             let framed = slot
                 .frame(ms(now))
                 .map(|shown| shown.map(|s| (s.phase, s.progress)));
-            assert_eq!(crate::motion::samples(), held, "at {now}");
+            assert_eq!(crate::motion::samples(), drawn, "at {now}");
+            assert_eq!(framed.iter().flatten().count(), drawn, "at {now}");
             assert_eq!(framed, sampled, "at {now}");
         }
         assert_eq!(all_gone(&mut slot), ["one", "two"]);
@@ -669,15 +637,24 @@ mod tests {
     }
 
     #[test]
-    fn a_show_reads_only_what_leaves() {
+    fn a_show_that_swaps_reads_no_amount() {
         let mut slot = Slot::new(Swap::Sync);
         slot.show("one", ways(), ms(0));
         slot.show("two", ways(), ms(10));
         crate::motion::samples();
         slot.show("three", ways(), ms(20));
-        assert_eq!(crate::motion::samples(), 1, "one leaves; two is wanted");
         slot.show("four", ways(), ms(30));
-        assert_eq!(crate::motion::samples(), 2, "one and two leave");
+        assert_eq!(
+            crate::motion::samples(),
+            0,
+            "it asks only when ways out end"
+        );
+        let [first, second, current] = slot.sample(ms(30)).map(|shown| shown.map(|s| *s.content));
+        assert_eq!(
+            (first, second, current),
+            (Some("two"), Some("three"), Some("four"))
+        );
+        assert_eq!(all_gone(&mut slot), ["one"], "a fourth swap cut it short");
     }
 
     #[test]

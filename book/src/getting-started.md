@@ -24,6 +24,8 @@ gpui = { package = "gpui-pre", version = "=0.3.12" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["x11", "wayland", "font-kit"] }
 ```
 
+The adapter needs Rust 1.95 or newer, the oldest that builds its GPUI; the engine alone builds on 1.87 ([Contributing](contributing.md)). On Linux, GPUI's platform builds against the system's X11, Wayland and font libraries: on Debian and Ubuntu, `sudo apt-get install libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev`.
+
 A window with the `Panel` of [In a GPUI view](gpui/view.md) in it:
 
 ```rust,ignore

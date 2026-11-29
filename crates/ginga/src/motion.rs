@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{Animatable, Coast, Easing, Spring, Transition, Tween};
+use crate::{Animatable, Coast, Easing, Spring, Transition, Tween, spring::Shape};
 
 /// A value on its way to a target.
 ///
@@ -37,9 +37,6 @@ pub struct Motion<T: Animatable> {
     goal: T,
     target: T::Channels,
     drive: Drive<T::Channels>,
-    /// When the last target was set, if the value rested on it at once,
-    /// with no motion: that is when it ended. `None` for a value only placed.
-    rested: Option<Duration>,
 }
 
 /// A [`Motion`] at one instant.
@@ -54,22 +51,33 @@ pub struct Sample<T> {
 
 #[derive(Debug, Clone, Copy)]
 enum Drive<C> {
-    Rest,
+    Rest {
+        /// When the last target was set, if the value rested on it at once,
+        /// with no motion: that is when it ended. `None` for a value only
+        /// placed. Kept here, so a moving motion does not carry it.
+        ended: Option<Duration>,
+    },
     Spring {
-        spring: Spring,
+        /// The spring's constants, worked out when the target was set.
+        shape: Shape,
         start: Duration,
         /// Where each channel was released, measured from the target.
         offset: C,
-        velocity: C,
+        /// What each channel's release adds to the shape: its offset and its
+        /// speed then, folded into the one number the closed form needs.
+        coefficient: C,
         settle: Duration,
     },
     Tween {
-        tween: Tween,
-        start: Duration,
         from: C,
+        /// The tween's curve and length: its delay is in `start` already.
+        easing: Easing,
+        length: Duration,
+        start: Duration,
     },
     Coast {
-        coast: Coast,
+        /// The coast's rate: its spring is only for a let-go that springs.
+        rate: f32,
         start: Duration,
         /// The speed each channel was let go with.
         velocity: C,
@@ -80,7 +88,6 @@ enum Drive<C> {
 struct State<C> {
     value: C,
     velocity: C,
-    settled: bool,
 }
 
 /// What a reader needs. A spring's speed costs as much again as its place, and
@@ -113,8 +120,7 @@ impl<T: Animatable> Motion<T> {
         Self {
             goal: value,
             target: value.to_channels(),
-            drive: Drive::Rest,
-            rested: None,
+            drive: Drive::Rest { ended: None },
         }
     }
 
@@ -128,6 +134,8 @@ impl<T: Animatable> Motion<T> {
     /// A target with a channel that is not finite, such as `f32::NAN`, is
     /// ignored, as by [`set_target`](Self::set_target): the motion keeps its
     /// course, and a settled one stays settled.
+    // A frame's one call: inlined into the frame, it costs fewer instructions.
+    #[inline]
     pub fn toward(
         &mut self,
         target: T,
@@ -175,11 +183,11 @@ impl<T: Animatable> Motion<T> {
             Transition::Tween(tween) => tween.duration.is_zero(),
         };
         self.drive = match transition {
-            _ if jumps && delay.is_zero() => Drive::Rest,
+            _ if jumps && delay.is_zero() => Drive::Rest { ended: None },
             _ if jumps => self.tween(Tween::new(Duration::ZERO, Easing::Linear), &state, start),
             Transition::Spring(spring) => self.spring(spring, &state, start),
             Transition::Tween(tween) => self.tween(tween, &state, start),
-            Transition::Instant => Drive::Rest,
+            Transition::Instant => Drive::Rest { ended: None },
         };
         self.note_rest(now);
     }
@@ -187,7 +195,9 @@ impl<T: Animatable> Motion<T> {
     /// Notes that the value rested on its new target at once, if it did, so
     /// that [`settles_at`](Self::settles_at) says when that move ended.
     fn note_rest(&mut self, now: Duration) {
-        self.rested = matches!(self.drive, Drive::Rest).then_some(now);
+        if let Drive::Rest { ended } = &mut self.drive {
+            *ended = Some(now);
+        }
     }
 
     /// Lets the value go at `now` with `velocity`, in units per second: it
@@ -217,14 +227,14 @@ impl<T: Animatable> Motion<T> {
         self.target = self.goal.to_channels();
         self.drive = if seconds > 0.0 {
             Drive::Coast {
-                coast,
+                rate: coast.rate,
                 start: now,
                 velocity,
                 settle: now
                     .saturating_add(Duration::try_from_secs_f32(seconds).unwrap_or(Duration::MAX)),
             }
         } else {
-            Drive::Rest
+            Drive::Rest { ended: None }
         };
         self.note_rest(now);
     }
@@ -301,14 +311,13 @@ impl<T: Animatable> Motion<T> {
         let state = State {
             value: self.state(now, Read::Value).value,
             velocity,
-            settled: false,
         };
         self.goal = target;
         self.target = target.to_channels();
         // A spring with no response moves the value there at once. A let-go
         // happens now, so a delay on the coast's spring is not waited for.
         self.drive = if spring.is_instant() {
-            Drive::Rest
+            Drive::Rest { ended: None }
         } else {
             self.spring(spring, &state, now)
         };
@@ -324,14 +333,17 @@ impl<T: Animatable> Motion<T> {
     /// readers can ask, in any order of time.
     #[must_use]
     pub fn sample(&self, now: Duration) -> Sample<T> {
-        let state = self.state(now, Read::Value);
+        // Settled first, and apart from the rest: a frame of a settled motion,
+        // the most common kind, then pays nothing for what a moving one needs.
+        if self.has_settled(now) {
+            return Sample {
+                value: self.goal,
+                settled: true,
+            };
+        }
         Sample {
-            value: if state.settled {
-                self.goal
-            } else {
-                T::from_channels(state.value)
-            },
-            settled: state.settled,
+            value: T::from_channels(self.moving(now, Read::Value).value),
+            settled: false,
         }
     }
 
@@ -355,9 +367,9 @@ impl<T: Animatable> Motion<T> {
     #[must_use]
     pub fn settles_at(&self) -> Option<Duration> {
         match self.drive {
-            Drive::Rest => self.rested,
+            Drive::Rest { ended } => ended,
             Drive::Spring { settle, .. } | Drive::Coast { settle, .. } => Some(settle),
-            Drive::Tween { tween, start, .. } => Some(start.saturating_add(tween.duration)),
+            Drive::Tween { length, start, .. } => Some(start.saturating_add(length)),
         }
     }
 
@@ -379,43 +391,98 @@ impl<T: Animatable> Motion<T> {
             seconds = seconds.max(spring.settle_secs(*left, *speed, T::PRECISION));
         }
         if seconds <= 0.0 {
-            return Drive::Rest;
+            return Drive::Rest { ended: None };
+        }
+        let shape = spring.shape();
+        let mut coefficient = offset;
+        for (folded, speed) in coefficient.as_mut().iter_mut().zip(state.velocity.as_ref()) {
+            *folded = shape.coefficient(*folded, *speed);
         }
         Drive::Spring {
-            spring,
+            shape,
             start: now,
             offset,
-            velocity: state.velocity,
+            coefficient,
             settle: now.saturating_add(Duration::from_secs_f32(seconds)),
         }
     }
 
     fn tween(&self, tween: Tween, state: &State<T::Channels>, now: Duration) -> Drive<T::Channels> {
         if state.value == self.target {
-            return Drive::Rest;
+            return Drive::Rest { ended: None };
         }
         Drive::Tween {
-            tween,
-            start: now,
             from: state.value,
+            easing: tween.easing,
+            length: tween.duration,
+            start: now,
         }
+    }
+
+    /// Where a spring of `shape` is `elapsed` after it released each channel
+    /// `offset` away from its target, with the `coefficient` of that release,
+    /// and how fast it goes there when `read` asks for the speed. Each arm
+    /// takes its own phase: the `exp` and `sin_cos` then keep fewer values
+    /// alive across them, which costs a frame fewer instructions.
+    fn springing(
+        &self,
+        shape: Shape,
+        elapsed: Duration,
+        offset: T::Channels,
+        coefficient: T::Channels,
+        read: Read,
+    ) -> State<T::Channels> {
+        let seconds = elapsed.as_secs_f32();
+        let mut value = self.target;
+        let velocity = match read {
+            Read::Value => {
+                let phase = shape.phase(seconds);
+                for ((place, released), folded) in value
+                    .as_mut()
+                    .iter_mut()
+                    .zip(offset.as_ref())
+                    .zip(coefficient.as_ref())
+                {
+                    *place += phase.left(*released, *folded);
+                }
+                T::Channels::default()
+            }
+            Read::ValueAndSpeed => {
+                let phase = shape.phase(seconds);
+                // Each channel's coefficient, turned into its speed.
+                let mut velocity = coefficient;
+                for ((place, folded), released) in value
+                    .as_mut()
+                    .iter_mut()
+                    .zip(velocity.as_mut())
+                    .zip(offset.as_ref())
+                {
+                    let (left, moving) = phase.apply(*released, *folded);
+                    *place += left;
+                    *folded = moving;
+                }
+                velocity
+            }
+        };
+        State { value, velocity }
     }
 
     /// Where a tween from `from` is `elapsed` after it starts, and how fast it
     /// goes there when `read` asks for the speed.
     fn tweening(
         &self,
-        tween: Tween,
+        easing: Easing,
+        length: Duration,
         elapsed: Duration,
         from: T::Channels,
         read: Read,
     ) -> State<T::Channels> {
-        let length = tween.duration.as_secs_f32();
+        let length = length.as_secs_f32();
         let progress = elapsed.as_secs_f32() / length;
-        let eased = tween.easing.at(progress);
+        let eased = easing.at(progress);
         let slope = match read {
             Read::Value => 0.0,
-            Read::ValueAndSpeed => tween.easing.slope(progress) / length,
+            Read::ValueAndSpeed => easing.slope(progress) / length,
         };
         let (mut value, mut velocity) = (from, from);
         for ((place, speed), target) in value
@@ -428,119 +495,87 @@ impl<T: Animatable> Motion<T> {
             *speed = span * slope;
             *place += span * eased;
         }
-        State {
-            value,
-            velocity,
-            settled: false,
-        }
+        State { value, velocity }
     }
 
     /// Where a coast is `elapsed` after its release at `velocity`: short of
     /// its rest by what it has yet to travel, and as fast as it still goes.
-    fn coasting(
-        &self,
-        coast: Coast,
-        elapsed: Duration,
-        velocity: T::Channels,
-    ) -> State<T::Channels> {
+    fn coasting(&self, rate: f32, elapsed: Duration, velocity: T::Channels) -> State<T::Channels> {
         let seconds = elapsed.as_secs_f32();
         let (mut value, mut speeds) = (self.target, velocity);
         for (place, speed) in value.as_mut().iter_mut().zip(speeds.as_mut()) {
-            let (left, moving) = coast.left(*speed, seconds);
+            let (left, moving) = Coast::left(rate, *speed, seconds);
             *place -= left;
             *speed = moving;
         }
         State {
             value,
             velocity: speeds,
-            settled: false,
+        }
+    }
+
+    /// The motion is on its target at `now`, and stays there.
+    fn has_settled(&self, now: Duration) -> bool {
+        match self.drive {
+            Drive::Rest { .. } => true,
+            Drive::Spring { settle, .. } | Drive::Coast { settle, .. } => now >= settle,
+            Drive::Tween { length, start, .. } => now >= start.saturating_add(length),
         }
     }
 
     fn state(&self, now: Duration, read: Read) -> State<T::Channels> {
-        let resting = State {
-            value: self.target,
-            velocity: T::Channels::default(),
-            settled: true,
-        };
-        match self.drive {
-            Drive::Rest => resting,
-            Drive::Spring { settle, .. } | Drive::Coast { settle, .. } if now >= settle => resting,
-            Drive::Tween { tween, start, .. } if now >= start.saturating_add(tween.duration) => {
-                resting
+        if self.has_settled(now) {
+            State {
+                value: self.target,
+                velocity: T::Channels::default(),
             }
-            Drive::Spring {
-                start,
-                offset,
-                velocity,
-                ..
-            } if now < start => {
+        } else {
+            self.moving(now, read)
+        }
+    }
+
+    /// Where a motion that has not settled is at `now`.
+    fn moving(&self, now: Duration, read: Read) -> State<T::Channels> {
+        match self.drive {
+            // At rest it has settled, so it does not come here.
+            Drive::Rest { .. } => State {
+                value: self.target,
+                velocity: T::Channels::default(),
+            },
+            Drive::Spring { start, offset, .. } if now < start => {
+                // Waiting out its delay, the value holds still.
                 let mut value = self.target;
                 for (place, released) in value.as_mut().iter_mut().zip(offset.as_ref()) {
                     *place += released;
                 }
                 State {
                     value,
-                    velocity,
-                    settled: false,
+                    velocity: T::Channels::default(),
                 }
             }
             Drive::Tween { start, from, .. } if now < start => State {
                 value: from,
                 velocity: T::Channels::default(),
-                settled: false,
             },
             Drive::Spring {
-                spring,
+                shape,
                 start,
                 offset,
-                velocity,
+                coefficient,
                 ..
-            } => {
-                let phase = spring.phase(now.saturating_sub(start).as_secs_f32());
-                let mut value = self.target;
-                let velocity = match read {
-                    Read::Value => {
-                        for ((place, released), speed) in value
-                            .as_mut()
-                            .iter_mut()
-                            .zip(offset.as_ref())
-                            .zip(velocity.as_ref())
-                        {
-                            *place += phase.left(*released, *speed);
-                        }
-                        T::Channels::default()
-                    }
-                    Read::ValueAndSpeed => {
-                        let mut velocity = velocity;
-                        for ((place, speed), released) in value
-                            .as_mut()
-                            .iter_mut()
-                            .zip(velocity.as_mut())
-                            .zip(offset.as_ref())
-                        {
-                            let (left, moving) = phase.apply(*released, *speed);
-                            *place += left;
-                            *speed = moving;
-                        }
-                        velocity
-                    }
-                };
-                State {
-                    value,
-                    velocity,
-                    settled: false,
-                }
-            }
+            } => self.springing(shape, now.saturating_sub(start), offset, coefficient, read),
             Drive::Coast {
-                coast,
+                rate,
                 start,
                 velocity,
                 ..
-            } => self.coasting(coast, now.saturating_sub(start), velocity),
-            Drive::Tween { tween, start, from } => {
-                self.tweening(tween, now.saturating_sub(start), from, read)
-            }
+            } => self.coasting(rate, now.saturating_sub(start), velocity),
+            Drive::Tween {
+                from,
+                easing,
+                length,
+                start,
+            } => self.tweening(easing, length, now.saturating_sub(start), from, read),
         }
     }
 }
@@ -1150,10 +1185,24 @@ ms           value
 
     #[test]
     fn a_coast_gives_the_same_values_to_the_bit() {
-        // Taken before a coast took its decay once a frame for all channels.
+        // Taken before a coast kept only its rate, not its spring.
         let mut motion = Motion::at((0.0, 0.0, 0.0, 0.0));
         motion.coast((3000.0, -2000.0, 1000.0, 0.5), Coast::SLOW, ms(0));
         let got = fingerprint(&bits(&motion, 0, 120));
         assert_eq!(got, 0x1897_95fd_4eae_02cf, "{got:#x}");
+    }
+
+    #[test]
+    fn a_spring_waiting_out_its_delay_has_no_speed() {
+        // Even when it was set while the value coasted, and a coast's own
+        // speed was there to be kept.
+        let mut motion = Motion::at(0.0);
+        motion.coast(1_000.0, Coast::QUICK, ms(0));
+        motion.set_target(0.0, Spring::SMOOTH.delay(ms(100)), ms(50));
+        let held = motion.sample(ms(50)).value;
+        for millis in [50, 100, 149] {
+            assert_eq!(motion.sample(ms(millis)).value, held, "at {millis} ms");
+            assert_eq!(motion.velocity(ms(millis)), [0.0], "at {millis} ms");
+        }
     }
 }

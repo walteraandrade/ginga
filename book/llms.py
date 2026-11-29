@@ -10,7 +10,7 @@ What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, an
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
 of `SUMMARY.md` has no line in `ABOUT_PAGE`, when a root item is named in no line of `ABOUT_PAGE`
 but `API_PAGE`'s, when `API_PAGE` and the items at the root of a crate differ, when a `pub fn`
-signature on `API_PAGE` is in no crate's source, when a link it wrote does not reach the built
+signature on `API_PAGE` is not one of its type's in its crate's source, when a link it wrote does not reach the built
 site, or when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do not hold the
 workspace's pin.
 """
@@ -62,12 +62,6 @@ ABOUT_PAGE = {
 API_PAGE = "api.md"
 CRATE_ROOTS = {"ginga": ROOT / "crates/ginga/src/lib.rs", "ginga_gpui": ROOT / "crates/ginga-gpui/src/lib.rs"}
 DOCS_RS = {"ginga": "https://docs.rs/ginga", "ginga_gpui": "https://docs.rs/ginga-gpui"}
-
-# A signature on the API page that a macro writes, and the macro's line it comes from: the
-# builders of `Transitions`, one for each value of a look, from `values!` in `crates/ginga/src/look.rs`.
-MACRO_MADE = {
-    "pub fn offset(self, transition: impl Into<Transition>) -> Self": "pub fn $field(self, transition: impl Into<Transition>) -> Self",
-}
 
 # The app's `gpui_platform` features are fixed text, not read from a manifest: the adapter's own
 # dev-dependency has other features (it builds on Linux only, without default features).
@@ -214,29 +208,83 @@ def root_items(crate):
 
 def signature(text):
     """A function's signature as one line: whitespace collapsed, no trailing commas, no `mut`
-    on a binding, which is not part of what a caller sees, and a type of `std` by its name."""
-    text = re.sub(r"\bstd::(?:\w+::)*", "", " ".join(text.split()))
+    on a binding, which is not part of what a caller sees, and a type of `std` or of the crate
+    itself by its name."""
+    text = re.sub(r"\b(?:std|crate)::(?:[a-z_]\w*::)*", "", " ".join(text.split()))
     text = re.sub(r"([(<])\s", r"\1", text)
     text = re.sub(r",?\s([)>])", r"\1", text)
     text = re.sub(r"([(,]\s?)mut\s", r"\1", text)
     return text.rstrip(", ")
 
 
-def source_signatures():
-    """Every `pub fn` and `pub const fn` of the crates' sources, up to its body."""
-    found = set()
-    for path in sorted(ROOT.glob("crates/*/src/**/*.rs")):
-        source = code_only(path.read_text())
-        for match in re.finditer(r"\bpub\s+(?:const\s+)?fn\b", source):
-            end = scan_to(source, match.end(), "{;")  # a `;` in `[T; N]` is not the end
-            found.add(signature(source[match.start():end]))
+def block_owner(header):
+    """The type an `impl` block's header (what lies between `impl` and `{`) is for."""
+    header = header.strip()
+    if header.startswith("<"):  # the block's own generics
+        depth = 0
+        for end, char in enumerate(header):
+            depth += {"<": 1, ">": -1}.get(char, 0)
+            if not depth:
+                header = header[end + 1:]
+                break
+    own = re.split(r"\bwhere\b", re.split(r"\bfor\b", header)[-1])[0].split("<")[0]
+    names = re.findall(r"\w+", own)
+    return names[-1] if names else own.strip()
+
+
+def signatures_in(source):
+    """A source's `pub fn` and `pub const fn` signatures, up to their bodies, each under the type
+    of the `impl` or `trait` block it is in (`None` outside one). A `$field` in a macro stands for
+    each name the macro's invocations in the same source start a line with, as `values!` does."""
+    source = code_only(source)
+    blocks = []
+    for header in re.finditer(r"^[ \t]*(?:unsafe\s+)?impl\b|^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?trait\s+(\w+)", source, re.M):
+        brace = scan_to(source, header.end(), "{;")
+        if brace < len(source) and source[brace] == "{":
+            owner = header.group(1) or block_owner(source[header.end():brace])
+            blocks.append((header.start(), scan_to(source, brace + 1, "}"), owner))
+    fields = [field for call in re.finditer(r"^\w+! \{", source, re.M)
+              for field in re.findall(r"^\s*(\w+)\s*:", source[call.end():scan_to(source, call.end(), "}")], re.M)]
+    found = {}
+    for match in re.finditer(r"\bpub\s+(?:const\s+)?fn\b", source):
+        end = scan_to(source, match.end(), "{;")  # a `;` in `[T; N]` is not the end
+        inside = [(start, owner) for start, close, owner in blocks if start < match.start() < close]
+        owner = max(inside)[1] if inside else None
+        sig = signature(source[match.start():end])
+        names = fields if "fn $field(" in sig else [None]
+        found.setdefault(owner, set()).update(sig.replace("$field", name) if name else sig for name in names)
     return found
 
 
+def source_signatures():
+    """Every `pub fn` and `pub const fn` of each crate's sources, by `(crate, type)`."""
+    found = {}
+    for crate, lib in CRATE_ROOTS.items():
+        for path in sorted(lib.parent.glob("**/*.rs")):
+            for owner, sigs in signatures_in(path.read_text()).items():
+                found.setdefault((crate, owner), set()).update(sigs)
+    return found
+
+
+def page_signatures(text):
+    """The `pub fn` signatures on the API page's `text`, each with its `(crate, type)`: the crate
+    of its `## ` heading, and the root item whose line it is under (`None` for a root `fn`)."""
+    crate = owner = None
+    for line in text.splitlines():
+        if heading := re.match(r"^## `(\w+)`\s*$", line):
+            crate, owner = heading.group(1), None
+        elif item := re.match(r"^- `pub\s+(?:struct|enum|union|trait)\s+(\w+)", line):
+            owner = item.group(1)
+        elif line.startswith("- "):
+            owner = None
+        for sig in re.findall(r"`(pub (?:const )?fn [^`]+)`", line):
+            yield (crate, owner), signature(sig)
+
+
 def stale_signatures(text, source):
-    """The `pub fn` signatures on the API page's `text` that no function in `source` has."""
-    on_page = [signature(sig) for sig in re.findall(r"`(pub (?:const )?fn [^`]+)`", text)]
-    return [sig for sig in on_page if sig not in source and MACRO_MADE.get(sig) not in source]
+    """The `pub fn` signatures on the API page's `text` that its type in `source` does not have."""
+    return [f"{crate}::{owner or ''} {sig}" for (crate, owner), sig in page_signatures(text)
+            if sig not in source.get((crate, owner), set())]
 
 
 def api_differences(text):
@@ -389,13 +437,15 @@ def main():
     source = source_signatures()
     stale = stale_signatures(api_page, source)
     if stale:
-        sys.exit(f"{API_PAGE} gives calls that no `pub fn` in crates/*/src has; copy each one's signature:\n" + "\n".join(stale))
+        sys.exit(f"{API_PAGE} gives calls that the type they are under has no such `pub fn` for in its crate's source; copy each one's signature:\n" + "\n".join(stale))
     # The page holds, so a page changed from it differs by exactly the change.
     bad_page = api_page.replace("- `pub struct Motion<T: Animatable>`", "- `pub struct Moves`\n- `pub struct Trace`")
     assert api_differences(bad_page) == ["`ginga`: missing ['Motion'], extra ['Moves'], listed twice ['Trace']"], api_differences(bad_page)
     twice_only = api_page.replace("- `pub struct Trace`", "- `pub struct Trace`\n- `pub struct Trace`")
     swapped = api_page.replace("coast_within(&mut self, velocity: T, coast: Coast,", "coast_within(&mut self, coast: Coast, velocity: T,")
-    assert stale_signatures(swapped, source) == ["pub fn coast_within(&mut self, coast: Coast, velocity: T, min: T, max: T, now: Duration)"]
+    assert stale_signatures(swapped, source) == ["ginga::Motion pub fn coast_within(&mut self, coast: Coast, velocity: T, min: T, max: T, now: Duration)"]
+    elsewhere = api_page.replace("- `pub struct Slot<T>`", "- `pub struct Slot<T>`\n  - `pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App)`")
+    assert stale_signatures(elsewhere, source) == ["ginga::Slot pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App)"]
     assert signature("pub fn f(\n    mut a: &mut std::rc::Rc<T>,\n    b: impl Fn(\n        u32,\n    ),\n) -> X\nwhere\n    T: Copy,\n") == "pub fn f(a: &mut Rc<T>, b: impl Fn(u32)) -> X where T: Copy"
     assert api_differences(twice_only) == ["`ginga`: missing [], extra [], listed twice ['Trace']"], api_differences(twice_only)
 

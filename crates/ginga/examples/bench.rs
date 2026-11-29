@@ -40,8 +40,8 @@ use std::{
 };
 
 use ginga::{
-    Animatable, Coast, Color, Easing, InOut, Keyframes, Look, LookMotion, Map, Motion,
-    PresenceList, Sequence, Spring, Stop, Transition, Tween,
+    Animatable, Coast, Color, Easing, InOut, Keyframes, Look, LookMotion, Map, Motion, Presence,
+    PresenceList, Sequence, Slot, Spring, Stop, Swap, Transition, Tween,
 };
 
 /// The system's allocator, counting: `--ir` checks that a round allocates
@@ -396,6 +396,31 @@ fn mapped() -> Case {
     })
 }
 
+/// A way out longer than any round, so a round's frames all see it leave.
+fn long_fade() -> Tween {
+    Tween::new(Duration::from_secs(20), Easing::Linear)
+}
+
+/// A presence on its way out, drawn once each frame: never let go in a round.
+fn presence_leaving() -> Case {
+    let mut toast = Presence::leaving((), long_fade(), Duration::ZERO);
+    case("presence leaving, frame", None, move |now| {
+        black_box(black_box(&mut toast).frame(now));
+    })
+}
+
+/// A slot whose content was swapped: the old leaves while the new arrives,
+/// each slower than a round, drawn once each frame.
+fn slot_swapping() -> Case {
+    let ways = InOut::new(long_fade(), long_fade());
+    let mut title = Slot::new(Swap::Sync);
+    title.show(1_u32, ways, Duration::ZERO);
+    title.show(2, ways, Duration::ZERO);
+    case("slot swapping, frame", None, move |now| {
+        black_box(black_box(&mut title).frame(now));
+    })
+}
+
 /// Every case of the bench, in the order they print.
 fn cases() -> Vec<Case> {
     let tween = Tween::new(Duration::from_millis(560), Easing::OutExpo);
@@ -467,6 +492,8 @@ fn cases() -> Vec<Case> {
             ],
         ),
         look(),
+        presence_leaving(),
+        slot_swapping(),
         list_frame(),
         list_sync(),
         list_sync_reversed(),

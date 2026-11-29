@@ -398,36 +398,88 @@ fn a_child_reads_the_look_while_it_is_laid_out(cx: &mut TestAppContext) {
     );
 }
 
-/// A parent and a child inside it that keep their looks in one state.
-struct Nested {
+/// A child view that writes down, while it is rendered, where its parent's
+/// look is going and where it is drawn this frame. It only reads the parent's state: one
+/// `LookState` belongs to one element.
+struct Follower {
     state: LookState,
+    seen: Rc<RefCell<Vec<(Look, Look)>>>,
 }
 
-impl Render for Nested {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+impl Render for Follower {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((motion, now)) = self.state.inspect(cx) {
+            self.seen
+                .borrow_mut()
+                .push((motion.target(), motion.sample(now).value));
+        }
         div()
-            .child(
-                div()
-                    .h(px(10.))
-                    .look_with(&self.state, Look::new().width(50.), glide()),
-            )
-            .look_with(&self.state, Look::new().width(100.), glide())
+    }
+}
+
+/// A parent whose look widens to `width`, with the follower inside it.
+struct Widening {
+    state: LookState,
+    width: f32,
+    follower: gpui::Entity<Follower>,
+}
+
+impl Render for Widening {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().child(self.follower.clone()).look_with(
+            &self.state,
+            Look::new().width(self.width),
+            glide(),
+        )
     }
 }
 
 #[gpui::test]
-fn a_child_that_writes_the_look_while_it_is_laid_out_keeps_its_write(cx: &mut TestAppContext) {
+fn a_child_laid_out_inside_sees_the_parents_motion_of_this_frame_until_it_settles(
+    cx: &mut TestAppContext,
+) {
     let state = LookState::default();
-    cx.open_window(size(px(400.), px(300.)), {
-        let state = state.clone();
-        move |_, _| Nested { state }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let window = cx.open_window(size(px(400.), px(300.)), {
+        let (state, seen) = (state.clone(), seen.clone());
+        move |_, cx| Widening {
+            follower: cx.new(|_| Follower {
+                state: state.clone(),
+                seen,
+            }),
+            state,
+            width: 100.,
+        }
     });
     cx.run_until_parked();
-    let (motion, _) = cx.update(|cx| state.inspect(cx)).unwrap();
+    window
+        .update(cx, |parent, _, cx| {
+            parent.width = 200.;
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut asked = Vec::new();
+    for _ in 0..3 {
+        cx.executor().advance_clock(ms(100));
+        asked.push(
+            window
+                .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+                .unwrap(),
+        );
+        cx.run_until_parked();
+    }
+    assert_eq!(asked, [1, 1, 0], "frames asked until it settles");
+    let width = |width| Look::new().width(width);
     assert_eq!(
-        motion.target(),
-        Look::new().width(50.),
-        "the child's look, set after the parent's"
+        seen.borrow().as_slice(),
+        [
+            (width(100.), width(100.)),
+            (width(200.), width(100.)),
+            (width(200.), width(150.)),
+            (width(200.), width(200.)),
+        ],
+        "this frame's motion, from the first frame on, and the change's frame"
     );
 }
 

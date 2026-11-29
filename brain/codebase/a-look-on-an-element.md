@@ -6,7 +6,7 @@
 
 - **With the id**: `window.with_element_state(global_id, ..)`. GPUI keeps that state only for elements drawn in the frame that just ended. Skip the element for one frame (a hidden branch, a page switched away) and its motion is gone: it comes back taking its look at once. That is the right default for a thing that stays on screen.
 - **In a `LookState`**: an `Rc<RefCell<..>>` the view owns. Use it when the element must keep its motion while it is not drawn, such as a way out (#28) or a tab that is switched away and back.
-- A `LookState` look puts its motion back in the state once per frame, before its children are laid out, and does not write it again after them: a child that reads the state sees this frame's motion, and a child that writes it (another look kept in the same state) keeps its write (#110).
+- A `LookState` look puts its motion back in the state once per frame, before its children are laid out, and does not write it again after them: a child that reads the state (`inspect`) sees this frame's motion (#110). One state belongs to one element. Two looks kept in one state, a parent and a child, set its motion in turn every frame: it never settles and asks for frames forever. Review found it (PR #127).
 
 A `Looked` with a `LookState` reports no id, so it adds no level to the element's global id.
 

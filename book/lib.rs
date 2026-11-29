@@ -7,3 +7,76 @@
 
 #[cfg(doctest)]
 include!(concat!(env!("OUT_DIR"), "/pages.rs"));
+
+#[cfg(test)]
+mod adapter_blocks {
+    include!("adapter_blocks.rs");
+
+    const LOOK: &str = "{{#include ../../crates/ginga-gpui/tests/book/look.rs:card}}";
+
+    #[test]
+    fn a_block_that_only_includes_the_adapters_files_is_left_as_empty_lines() {
+        let page = format!("before\n```rust\n{LOOK}\n\n{LOOK}\n```\nafter\n");
+        assert_eq!(
+            without_adapter_blocks("look.md", &page),
+            "before\n\n\n\n\n\nafter\n"
+        );
+    }
+
+    #[test]
+    fn an_indented_block_that_only_includes_the_adapters_files_is_left_out() {
+        let page = format!("- a step:\n  ```rust\n  {LOOK}\n  ```\n");
+        assert_eq!(
+            without_adapter_blocks("look.md", &page),
+            "- a step:\n\n\n\n"
+        );
+    }
+
+    #[test]
+    fn a_block_that_mixes_an_include_with_code_is_kept() {
+        let page = format!("```rust\n{LOOK}\nlet more = 1;\n```\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), page);
+    }
+
+    #[test]
+    fn an_engine_block_and_an_include_from_elsewhere_are_kept() {
+        let page = "```rust\nlet x = 1;\n```\ntext\n```rust\n{{#include ../examples/a.rs}}\n```\n";
+        assert_eq!(without_adapter_blocks("engine.md", page), page);
+    }
+
+    #[test]
+    fn an_empty_block_and_a_plain_block_are_kept() {
+        let page = "```rust\n```\n```\n{{#include ../../crates/ginga-gpui/x.rs}}\n```\n";
+        assert_eq!(without_adapter_blocks("look.md", page), page);
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn a_block_marked_ignore_after_a_comma_fails() {
+        let _ = without_adapter_blocks("look.md", "```rust,ignore\nlet x = 1;\n```\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn a_block_marked_ignore_after_a_space_fails() {
+        let _ = without_adapter_blocks("look.md", "```rust ignore\nlet x = 1;\n```\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn an_indented_block_marked_ignore_fails() {
+        let _ = without_adapter_blocks("look.md", "1. step\n   ```ignore\n   let x = 1;\n   ```\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has a code block that is never closed")]
+    fn a_block_at_the_end_of_a_page_that_is_never_closed_fails() {
+        let _ = without_adapter_blocks("look.md", "text\n```rust\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has a code block that is never closed")]
+    fn a_block_with_code_that_is_never_closed_fails() {
+        let _ = without_adapter_blocks("look.md", "```rust\nlet x = 1;\nlet y = 2;\n");
+    }
+}

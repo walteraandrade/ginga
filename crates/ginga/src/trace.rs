@@ -97,7 +97,8 @@ impl Trace {
     /// Reads `motion` every `step`, from `from` until it settles.
     ///
     /// A `step` shorter than a millisecond counts as a millisecond, and a
-    /// trace holds at most 2,000 rows.
+    /// trace holds at most 2,000 rows. A trace that would run past
+    /// [`Duration::MAX`] ends on the last row before it.
     #[must_use]
     pub fn of(motion: &impl Traceable, from: Duration, step: Duration) -> Self {
         let step = step.max(Duration::from_millis(1));
@@ -107,13 +108,15 @@ impl Trace {
             let row = motion.row(at);
             let settled = row.settled;
             rows.push(row);
-            if settled || rows.len() == MOST_ROWS {
-                return Self {
-                    columns: motion.columns(),
-                    rows,
-                };
+            match at.checked_add(step) {
+                Some(next) if !settled && rows.len() < MOST_ROWS => at = next,
+                _ => {
+                    return Self {
+                        columns: motion.columns(),
+                        rows,
+                    };
+                }
             }
-            at += step;
         }
     }
 
@@ -240,5 +243,21 @@ mod tests {
             Trace::of(&motion, ms(0), Duration::ZERO).rows().len(),
             MOST_ROWS
         );
+    }
+
+    #[test]
+    fn a_trace_that_reaches_the_end_of_time_stops_there() {
+        let forever = crate::Keyframes::new([
+            crate::Stop::new(Duration::ZERO, 0.0, Easing::Linear),
+            crate::Stop::new(ms(1_000), 1.0, Easing::Linear),
+        ])
+        .unwrap()
+        .forever();
+        let from = Duration::MAX - ms(100);
+        let trace = Trace::of(&forever, from, ms(16));
+        let times: Vec<Duration> = trace.rows().iter().map(|row| row.at).collect();
+        let expected: Vec<Duration> = (0..=6).map(|step| from + ms(16 * step)).collect();
+        assert_eq!(times, expected);
+        assert!(trace.rows().iter().all(|row| !row.settled));
     }
 }

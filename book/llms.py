@@ -10,9 +10,9 @@ What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, an
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
 of `SUMMARY.md` has no line in `ABOUT_PAGE`, when a root item is named in no line of `ABOUT_PAGE`
 but `API_PAGE`'s, when `API_PAGE` and the items at the root of a crate differ, when a `pub fn`
-signature on `API_PAGE` is not one of its type's in its crate's source, when a link it wrote does not reach the built
-site, or when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do not hold the
-workspace's pin.
+signature on `API_PAGE` is not one of its type's in its crate's source, when a link it wrote does
+not reach the built site, or when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do
+not hold the workspace's pin. `self_test()` first checks its readers on small inputs.
 """
 
 import json
@@ -197,13 +197,17 @@ def scan_to(source, start, stops):
     return len(source)
 
 
+def items_at_root(source):
+    """The names at the root of a crate whose `lib.rs` is `source`: its `pub use` leaves and its
+    own `pub` items. rustfmt (`cargo fmt --check` in CI) starts every root item at the line's
+    start, and indents everything nested in one."""
+    source = code_only(source)
+    return declared(m.group(0) for m in re.finditer(r"^pub\s+use\b[^;]*;|^pub\b.*", source, re.M))
+
+
 def root_items(crate):
-    """The names at a crate's root, read from its `lib.rs`: its `pub use` leaves and its own `pub`
-    items. rustfmt (`cargo fmt --check` in CI) starts every root item at the line's start, and
-    indents everything nested in one."""
-    source = code_only(CRATE_ROOTS[crate].read_text())
-    items = [m.group(0) for m in re.finditer(r"^pub\s+use\b[^;]*;|^pub\b.*", source, re.M)]
-    return declared(items)
+    """The names at a crate's root, read from its `lib.rs`."""
+    return items_at_root(CRATE_ROOTS[crate].read_text())
 
 
 def signature(text):
@@ -238,7 +242,8 @@ def signatures_in(source):
     each name the macro's invocations in the same source start a line with, as `values!` does."""
     source = code_only(source)
     blocks = []
-    for header in re.finditer(r"^[ \t]*(?:unsafe\s+)?impl\b|^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?trait\s+(\w+)", source, re.M):
+    item = r"(?:\A|(?<=[{};\]]))\s*"  # where an item starts: not `impl Trait` in an argument
+    for header in re.finditer(item + r"(?:unsafe\s+)?impl\b|" + item + r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?trait\s+(\w+)", source):
         brace = scan_to(source, header.end(), "{;")
         if brace < len(source) and source[brace] == "{":
             owner = header.group(1) or block_owner(source[header.end():brace])
@@ -287,17 +292,17 @@ def stale_signatures(text, source):
             if sig not in source.get((crate, owner), set())]
 
 
-def api_differences(text):
-    """The root items of each crate that the API page's `text` leaves out or names wrongly."""
+def api_differences(text, roots):
+    """The root items of each crate in `roots` (its name: its root items) that the API page's
+    `text` leaves out, names wrongly or lists twice."""
     sections = re.split(r"^## `(\w+)`\s*$", text, flags=re.M)
     on_page = dict(zip(sections[1::2], sections[2::2]))
     differences = []
-    for crate in CRATE_ROOTS:
+    for crate, source in roots.items():
         if crate not in on_page:
             differences.append(f"{API_PAGE} has no `## `{crate}`` section")
             continue
         page = declared(re.findall(r"^- `(pub [^`]+)`", on_page[crate], re.M))
-        source = root_items(crate)
         twice = sorted({name for name in page if page.count(name) > 1})
         missing, extra = sorted(set(source) - set(page)), sorted(set(page) - set(source))
         if missing or extra or twice:
@@ -413,13 +418,74 @@ def broken_links(files):
     return broken
 
 
-def main():
+def self_test():
+    """What each reader of `llms.py` gives for small inputs, so a reader that breaks fails here
+    even when the page and the source break alike."""
     assert absolute("[x](../gpui/look.md#y)", "engine/motion.md") == f"[x]({SITE}gpui/look.html#y)"
     assert absolute("[x](#y) [z](https://a.b/c.md)", "cost.md") == "[x](#y) [z](https://a.b/c.md)"
+
     assert use_leaves("a::{B, c::{D as E, self}, F as _}") == [(["a", "B"], "B"), (["a", "c", "D"], "E"), (["a", "c"], "c")]
     assert use_leaves("self::x::Y") == [(["self", "x", "Y"], "Y")]
     assert declared(["pub use ginga::{A};", "pub use self::b::B;", "pub use ginga;", "pub(crate) fn x()", "pub const fn y()", "pub struct Z"]) == ["ginga::A", "B", "ginga", "y", "Z"]
-    assert {"Clock", "Island", "ginga::Sequence"} <= set(root_items("ginga_gpui"))
+    lib = "//! pub struct Doc;\npub use ginga::{Look, Order};\npub use crate::m::{A as B};\npub struct C<T>(T);\n/* pub enum D */\npub(crate) fn e() {}\nmod m {\n    pub struct A;\n}\n"
+    assert items_at_root(lib) == ["ginga::Look", "ginga::Order", "B", "C"]
+
+    assert code_only('a("x { // y") /* pub fn z( */ \'{\' // c\n#[cfg(test)]\nmod t {\n    fn u() {}\n}\nb') == 'a("")  \'\' \n\n\n\n\nb'
+    assert signature("pub fn f(\n    mut a: &mut std::rc::Rc<T>,\n    b: impl Fn(\n        crate::X,\n    ),\n) -> X\nwhere\n    T: Copy,\n") == "pub fn f(a: &mut Rc<T>, b: impl Fn(X)) -> X where T: Copy"
+    source = """
+pub fn free(n: [u8; 2]) -> u8 { n[0] }
+impl<T: Copy> Holder<T> {
+    pub const fn new(value: T) -> Self { Self(value) }
+    /// pub fn hidden(&self)
+    pub fn take(&mut self, label: &str) { let _ = "}"; }
+}
+impl<T> From<T> for Other where T: Copy {
+    fn from(_: T) -> Self { Other }
+}
+pub trait Moves: Copy {
+    fn moves(self);
+}
+macro_rules! each {
+    ($($field:ident: $kind:ty;)*) => { impl Other { $(pub fn $field(self) -> Self { self })* } };
+}
+each! {
+    left: f32;
+    right: f32;
+}
+#[cfg(test)]
+mod tests {
+    impl Holder<u8> { pub fn helper(&self) {} }
+}
+"""
+    assert signatures_in(source) == {
+        None: {"pub fn free(n: [u8; 2]) -> u8"},
+        "Holder": {"pub const fn new(value: T) -> Self", "pub fn take(&mut self, label: &str)"},
+        "Other": {"pub fn left(self) -> Self", "pub fn right(self) -> Self"},
+    }, signatures_in(source)
+
+    page = """## `a`
+
+- `pub fn free(n: [u8; 2]) -> u8`
+- `pub struct Holder<T>`
+  - `pub const fn new(value: T) -> Self`, `pub fn take(&mut self, label: &str)`
+- `pub struct Other`
+  - `pub fn left(self) -> Self`, `pub fn take(&mut self, label: &str)`
+- `pub struct Holder<T>`
+
+## `b`
+
+- `pub fn free(n: [u8; 2]) -> u8`
+"""
+    known = {("a", owner): sigs for owner, sigs in signatures_in(source).items()}
+    assert stale_signatures(page, known) == ["a::Other pub fn take(&mut self, label: &str)", "b:: pub fn free(n: [u8; 2]) -> u8"]
+    assert api_differences(page, {"a": ["free", "Holder", "Moves"], "b": ["free"], "c": []}) == [
+        "`a`: missing ['Moves'], extra ['Other'], listed twice ['Holder']",
+        f"{API_PAGE} has no `## `c`` section",
+    ]
+
+
+def main():
+    self_test()
 
     stale = stale_pins()
     if stale:
@@ -431,23 +497,13 @@ def main():
         sys.exit(f"ABOUT_PAGE and SUMMARY.md differ: missing {sorted(named - set(ABOUT_PAGE))}, extra {sorted(set(ABOUT_PAGE) - named)}")
 
     api_page = (SRC / API_PAGE).read_text()
-    differences = api_differences(api_page)
+    differences = api_differences(api_page, {crate: root_items(crate) for crate in CRATE_ROOTS})
     if differences:
         sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differences))
     source = source_signatures()
     stale = stale_signatures(api_page, source)
     if stale:
         sys.exit(f"{API_PAGE} gives calls that the type they are under has no such `pub fn` for in its crate's source; copy each one's signature:\n" + "\n".join(stale))
-    # The page holds, so a page changed from it differs by exactly the change.
-    bad_page = api_page.replace("- `pub struct Motion<T: Animatable>`", "- `pub struct Moves`\n- `pub struct Trace`")
-    assert api_differences(bad_page) == ["`ginga`: missing ['Motion'], extra ['Moves'], listed twice ['Trace']"], api_differences(bad_page)
-    twice_only = api_page.replace("- `pub struct Trace`", "- `pub struct Trace`\n- `pub struct Trace`")
-    swapped = api_page.replace("coast_within(&mut self, velocity: T, coast: Coast,", "coast_within(&mut self, coast: Coast, velocity: T,")
-    assert stale_signatures(swapped, source) == ["ginga::Motion pub fn coast_within(&mut self, coast: Coast, velocity: T, min: T, max: T, now: Duration)"]
-    elsewhere = api_page.replace("- `pub struct Slot<T>`", "- `pub struct Slot<T>`\n  - `pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App)`")
-    assert stale_signatures(elsewhere, source) == ["ginga::Slot pub fn hide(&mut self, exit: impl Into<Transition>, cx: &App)"]
-    assert signature("pub fn f(\n    mut a: &mut std::rc::Rc<T>,\n    b: impl Fn(\n        u32,\n    ),\n) -> X\nwhere\n    T: Copy,\n") == "pub fn f(a: &mut Rc<T>, b: impl Fn(u32)) -> X where T: Copy"
-    assert api_differences(twice_only) == ["`ginga`: missing [], extra [], listed twice ['Trace']"], api_differences(twice_only)
 
     unnamed = unnamed_items()
     if unnamed:

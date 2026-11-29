@@ -210,6 +210,12 @@ struct Held {
     now: std::time::Duration,
     /// The same time on the variant's clock.
     variant_now: std::time::Duration,
+    /// The variant's count of changes of name: the element has heard the
+    /// new name only once the change is finished. A frame laid out but not
+    /// prepainted, as in a closed `.opened` or a `.shared` element's
+    /// measuring frame, drops the held change, and the next frame holds it
+    /// again.
+    heard: u64,
 }
 
 impl<E: Styled + IntoElement + 'static> Looked<E> {
@@ -372,11 +378,11 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         // Only a change of look that comes with a new name follows the
         // schedule: a hover or a change of the app's own goes at once.
         let mut new_name = false;
+        let mut count = moving.heard;
         if let Some((schedule, _)) = &self.variant {
             schedule.drawn_by(window.current_view());
-            let count = schedule.changes();
+            count = schedule.changes();
             new_name = count != moving.heard;
-            moving.heard = count;
         }
         let scheduled = self
             .variant
@@ -391,11 +397,13 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
                     transitions,
                     now,
                     variant_now,
+                    heard: count,
                 };
                 return (moving.motion.sample(now).value, moving, Some(held));
             }
             transitions = transitions.delay(schedule.delay(role, variant_now));
         }
+        moving.heard = count;
         let sample = moving.motion.toward(look, transitions, now);
         if let Some((schedule, role, variant_now)) = scheduled {
             tell_the_end(&moving.motion, schedule.as_ref(), role, now, variant_now);
@@ -418,6 +426,7 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
             .transitions
             .delay(schedule.delay(*role, held.variant_now));
         moving.motion.set_target(held.look, transitions, held.now);
+        moving.heard = held.heard;
         tell_the_end(
             &moving.motion,
             schedule.as_ref(),

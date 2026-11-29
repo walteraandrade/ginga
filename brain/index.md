@@ -59,7 +59,7 @@ ginga's memory, for agents and people: what earlier sessions decided and found, 
 - [[codebase/an-opened-element]]: how `.opened` lays out in a box at every progress and measures its own height a frame behind.
 - [[codebase/must-use-on-results-and-elements]]: which values warn when dropped, why a builder returning an element has no `#[must_use]` of its own, and the test that keeps each.
 - [[codebase/matching-keys-in-a-presence-list]]: how `sync` matches old and new keys with `PartialEq` alone, in comparisons linear in the length, and which changes stay quadratic.
-- [[codebase/a-frame-reads-each-motion-once]]: where a presence and a slot read their amount once for a frame, why a sweep reads no position when nothing was let go, the leaving list row still read twice, and how a test counts reads (#105).
+- [[codebase/a-frame-reads-each-motion-once]]: why letting go asks `has_settled` and not a sample, why a sweep reads no position when nothing was let go, why its closure is `#[inline(always)]`, and how a test counts reads (#105).
 
 ## Measurements
 

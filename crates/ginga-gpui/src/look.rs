@@ -480,7 +480,6 @@ pub struct LaidOut {
     offset: Point<Pixels>,
 }
 
-/// Tells the schedule when an element that just changed course will be settled.
 /// Tells `schedule` when `motion` settles, moved from the element's clock,
 /// where it is `now`, to the variant's, where it is `variant_now`.
 fn tell_the_end(

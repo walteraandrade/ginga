@@ -208,14 +208,20 @@ fn harness() -> Case {
     })
 }
 
-/// A motion that is only sampled, as a view draws a value it does not
-/// retarget.
-fn sampled<T: Animatable + 'static>(name: &'static str, motion: Motion<T>) -> Case {
+/// A fling that coasts to rest, only sampled, as a view draws a value it does
+/// not retarget.
+fn coast() -> Case {
+    let mut coast = Motion::at((0.0, 0.0, 0.0, 0.0));
+    coast.coast(
+        (3000.0, -2000.0, 1000.0, 500.0),
+        Coast::SLOW,
+        Duration::ZERO,
+    );
     case(
-        name,
-        Some(motion.settles_at().unwrap_or_default()),
+        "coast, 4 channels, sample",
+        Some(coast.settles_at().unwrap_or_default()),
         move |now| {
-            black_box(black_box(&motion).sample(now));
+            black_box(black_box(&coast).sample(now));
         },
     )
 }
@@ -278,15 +284,11 @@ fn list_frame() -> Case {
         .map(|n| FRAME * n)
         .find(|&at| rows.sample(at).all(|row| !row.moving()))
         .expect("the rows settle within 10 s");
-    case(
-        "list of 100 placed rows, frame",
-        Some(settle),
-        move |now| {
-            for row in black_box(&mut rows).frame(now) {
-                black_box(row);
-            }
-        },
-    )
+    case("list of 100 placed rows, frame", Some(settle), move |now| {
+        for row in black_box(&mut rows).frame(now) {
+            black_box(row);
+        }
+    })
 }
 
 /// Frames in a round of [`list_sync`], whose frame costs tens of thousands of
@@ -400,15 +402,7 @@ fn cases() -> Vec<Case> {
             four.1,
             Spring::SMOOTH.bounce(-0.5).expect("a bounce in -1..1"),
         ),
-        sampled("coast, 4 channels, sample", {
-            let mut coast = Motion::at((0.0, 0.0, 0.0, 0.0));
-            coast.coast(
-                (3000.0, -2000.0, 1000.0, 500.0),
-                Coast::SLOW,
-                Duration::ZERO,
-            );
-            coast
-        }),
+        coast(),
         motion(
             "color, tween",
             Color::hex(0x10_10_10),

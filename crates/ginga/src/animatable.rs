@@ -187,4 +187,4 @@ where
 /// # let _ = Motion::at(Bad(0.0));
 /// ```
 #[cfg(doctest)]
-pub struct PrecisionChecks;
+struct PrecisionChecks;

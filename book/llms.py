@@ -49,7 +49,7 @@ ABOUT_PAGE = {
     "coming-from.md": "From Motion (Framer Motion), SwiftUI and Jetpack Compose to ginga: a table and recipes.",
     "not-yet.md": "What ginga does not do yet, and the limits that come from GPUI.",
     "inspirations.md": "The libraries ginga learned from, the idea taken from each, and where it lives.",
-    "contributing.md": "How to contribute, the checks to run, the minimum Rust versions and the license.",
+    "contributing.md": "How to contribute, where the checks to run are, the minimum Rust versions and the license.",
 }
 
 # The app's `gpui_platform` features are fixed text, not read from a manifest: the adapter's own

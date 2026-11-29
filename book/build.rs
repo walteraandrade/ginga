@@ -31,7 +31,10 @@ fn main() {
         );
         println!("cargo::rerun-if-changed={}", path.display());
         let text = fs::read_to_string(&path).expect("a page of the book is readable");
-        let doc = out.join(format!("page{n}.md"));
+        // Written at the page's own path, so rustdoc names a failing example by its page.
+        let doc = out.join(page);
+        fs::create_dir_all(doc.parent().expect("a page is a file in a folder"))
+            .expect("OUT_DIR is writable");
         fs::write(&doc, without_adapter_blocks(page, &text)).expect("OUT_DIR is writable");
         writeln!(
             items,
@@ -44,8 +47,9 @@ fn main() {
     fs::write(out.join("pages.rs"), items).expect("OUT_DIR is writable");
 }
 
-/// The page without its blocks that only include the adapter's files. A
-/// block marked `ignore` fails the build: it would never be compiled.
+/// The page without its blocks that only include the adapter's files, each
+/// left as as many empty lines, so an example keeps its line. A block marked
+/// `ignore` fails the build: it would never be compiled.
 fn without_adapter_blocks(page: &str, text: &str) -> String {
     let mut kept = String::new();
     let mut lines = text.lines();
@@ -76,11 +80,12 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
             .iter()
             .filter(|line| !line.trim().is_empty())
             .all(|line| line.starts_with("{{#include ") && line.contains(ADAPTER_DIR));
-        if !(adapters && body.iter().any(|line| !line.trim().is_empty())) {
-            for line in block {
+        let dropped = adapters && body.iter().any(|line| !line.trim().is_empty());
+        for line in block {
+            if !dropped {
                 kept.push_str(line);
-                kept.push('\n');
             }
+            kept.push('\n');
         }
     }
     kept

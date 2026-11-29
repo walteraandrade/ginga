@@ -1058,7 +1058,7 @@ ms        3       1       2
     #[test]
     fn a_change_in_one_place_compares_keys_a_number_of_times_linear_in_the_length() {
         for len in [1_000, 4_000] {
-            let bound = 3 * len as usize;
+            let size = len as usize;
             let present = |key| (key, Phase::Present);
 
             let Cost {
@@ -1066,10 +1066,10 @@ ms        3       1       2
                 drawn,
                 ..
             } = cost(len, (len..=len).chain(0..len));
-            assert!(
-                count <= bound,
-                "insert at the front of {len}: {count} comparisons"
-            );
+            // The front walk fails on the first key; the first old key then
+            // misses the new one before finding itself, and the rest find
+            // themselves at once.
+            assert_eq!(count, size + 2, "insert at the front of {len}");
             let expected: Vec<_> = [(len, Phase::Entering)]
                 .into_iter()
                 .chain((0..len).map(present))
@@ -1082,10 +1082,10 @@ ms        3       1       2
                 drawn,
                 ..
             } = cost(len, (0..len).filter(|key| *key != middle));
-            assert!(
-                count <= bound,
-                "remove from the middle of {len}: {count} comparisons"
-            );
+            // The front walk takes the first half and fails on the removed
+            // key, which then searches all of the second half in vain; each
+            // key after it finds itself at once.
+            assert_eq!(count, 3 * size / 2 - 1, "remove from the middle of {len}");
             let expected: Vec<_> = (0..len)
                 .map(|key| {
                     if key == middle {
@@ -1102,7 +1102,9 @@ ms        3       1       2
                 drawn,
                 ..
             } = cost(len, 0..=len);
-            assert!(count <= bound, "append to {len}: {count} comparisons");
+            // The front walk takes every old key; the new one is compared
+            // with none.
+            assert_eq!(count, size, "append to {len}");
             let expected: Vec<_> = (0..len)
                 .map(present)
                 .chain([(len, Phase::Entering)])

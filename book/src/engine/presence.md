@@ -7,7 +7,7 @@ A `Presence` is something you show and hide. Hiding does not drop it: the presen
 | `Presence::absent()` | Nothing shown. |
 | `presence.show(content, enter, now)` | Show it, or change what is shown. |
 | `presence.hide(exit, now)` | Start the way out. |
-| `presence.frame(now)` | Each frame: what to draw, with its phase and progress. |
+| `presence.frame(now)` | Each frame: what to draw, a `Shown` with its content, phase and progress. |
 | `Presence::leaving(content, exit, now)` | Something only seen leaving: on its way out from fully here. |
 | `presence.wanted()` | The content that should be on screen; `None` from `hide` on, while it still leaves. |
 
@@ -29,7 +29,7 @@ assert_eq!((*leaving.content, leaving.phase), ("Saved", Phase::Exiting));
 assert!(toast.frame(ms(1_100)).is_none()); // gone, and the content dropped
 ```
 
-A `PresenceList` does the same for a list with keys. Tell it what the list holds with `sync`: a new key arrives, a missing key leaves and keeps its place until it is gone.
+A `PresenceList` does the same for a list with keys. Tell it what the list holds with `sync`: a new key arrives, a missing key leaves and keeps its place until it is gone. `frame(now)` gives a `ShownItem` for each item it still draws: its `key`, its `content`, its `phase`, its `progress` and its `offset`.
 
 ```rust
 use std::time::Duration;

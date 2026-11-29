@@ -6,7 +6,7 @@
 | `motion.toward(target, transition, now)` | Each frame: head for a target, get the value now. |
 | `motion.set_target(target, transition, now)` | Change course at a moment you choose. |
 | `motion.jump_to(value)` | Move with no motion. |
-| `motion.sample(now)` | Read the value at any time, without changing anything. |
+| `motion.sample(now)` | Read the value at any time, without changing anything: a `Sample`, its `value` and whether it is `settled`. |
 
 A transition is `Spring::SNAPPY`, `Spring::SMOOTH`, `Spring::BOUNCY`, a `Spring::new(response)`, a `Tween::new(duration, easing)` or `Transition::Instant`. A spring given the way Motion, react-spring or a design spec gives it, as a stiffness, a damping and a mass, is `Spring::physical(stiffness, damping, mass)?`: the same spring, at the same cost.
 
@@ -97,7 +97,7 @@ Keyframes that repeat forever are never settled, and their `settles_at` is `None
 
 ## Let go with a speed
 
-`motion.coast(velocity, coast, now)` lets a value go with a speed, in units per second: it keeps that speed at first and slows to a stop by the same share every instant, so it glides and never stops with a jolt. A `Coast` is `Coast::QUICK` (a time constant of 0.1 s), `Coast::SLOW` (0.5 s) or `Coast::new(time_constant)`, and the value rests a time constant's worth of its first speed on: `coast.rest(from, velocity)`. `coast_within(velocity, coast, min, max, now)` comes to rest inside limits, and a value that would pass one, or is past it already, moves with the coast's spring to it instead; `coast_to_nearest(velocity, coast, &points, now)` comes to rest on the nearest snap point the same way. Each keeps the speed it was let go with, and is settled exactly where it rests. `.spring(Spring::BOUNCY)` on a coast makes a wall bouncier. A `Trail` gives the speed a value is let go with: `trail.note(now, value)` as it is moved by hand, then `trail.speed(now)`, over the last 100 ms, and zero if it was held still for 50 ms.
+`motion.coast(velocity, coast, now)` lets a value go with a speed, in units per second: it keeps that speed at first and slows to a stop by the same share every instant, so it glides and never stops with a jolt. A `Coast` is `Coast::QUICK` (a time constant of 0.1 s), `Coast::SLOW` (0.5 s) or `Coast::new(time_constant)`, which is a `CoastError` when the time constant is zero, and the value rests a time constant's worth of its first speed on: `coast.rest(from, velocity)`. `coast_within(velocity, coast, min, max, now)` comes to rest inside limits, and a value that would pass one, or is past it already, moves with the coast's spring to it instead; `coast_to_nearest(velocity, coast, &points, now)` comes to rest on the nearest snap point the same way. Each keeps the speed it was let go with, and is settled exactly where it rests. `.spring(Spring::BOUNCY)` on a coast makes a wall bouncier. A `Trail` gives the speed a value is let go with: `trail.note(now, value)` as it is moved by hand, then `trail.speed(now)`, over the last 100 ms, and zero if it was held still for 50 ms.
 
 ```rust
 use std::time::Duration;

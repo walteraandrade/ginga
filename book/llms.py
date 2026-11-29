@@ -8,9 +8,11 @@ Run after `mdbook build book`: python3 book/llms.py book/book
 
 What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, and in Rust
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
-of `SUMMARY.md` has no line in `ABOUT_PAGE`, or when a link it wrote does not reach the built site.
+of `SUMMARY.md` has no line in `ABOUT_PAGE`, when a link it wrote does not reach the built site, or
+when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do not hold the workspace's pin.
 """
 
+import json
 import re
 import sys
 import tomllib
@@ -49,6 +51,43 @@ ABOUT_PAGE = {
     "inspirations.md": "The libraries ginga learned from, the idea taken from each, and where it lives.",
     "contributing.md": "How to contribute, the checks to run, the minimum Rust versions and the license.",
 }
+
+# The app's `gpui_platform` features are fixed text, not read from a manifest: the adapter's own
+# dev-dependency has other features (it builds on Linux only, without default features).
+APP_PLATFORM_FEATURES = ["x11", "wayland", "font-kit"]
+
+# Where the app's lines are written out by hand, as TOML (in the crate docs, after `//! `).
+PIN_PLACES = [SRC / "getting-started.md", ROOT / "crates/ginga-gpui/src/lib.rs"]
+
+
+def pin():
+    """The workspace's `gpui` and the adapter's `gpui_platform`, as an app writes them."""
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+    adapter = tomllib.loads((ROOT / "crates/ginga-gpui/Cargo.toml").read_text())
+    platform = adapter["target"]['cfg(target_os = "linux")']["dev-dependencies"]["gpui_platform"]
+    gpui = workspace["dependencies"]["gpui"]
+    return (
+        {"package": gpui["package"], "version": gpui["version"]},
+        {"package": platform["package"], "version": platform["version"], "features": APP_PLATFORM_FEATURES},
+    )
+
+
+def stale_pins():
+    """The app's `gpui` and `gpui_platform` lines in `PIN_PLACES` that differ from `pin()`."""
+    want = dict(zip(["gpui", "gpui_platform"], pin()))
+    stale = []
+    for path in PIN_PLACES:
+        found = set()
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            line = line.removeprefix("//!").strip()
+            name = line.split("=")[0].strip()
+            if name in want and line.startswith(name + " = {"):
+                found.add(name)
+                if tomllib.loads(line)[name] != want[name]:
+                    stale.append(f"{path.relative_to(ROOT)}:{number}: {line} (want {want[name]})")
+        for name in sorted(set(want) - found):
+            stale.append(f"{path.relative_to(ROOT)}: no `{name} = {{ .. }}` line")
+    return stale
 
 
 def pages():
@@ -91,13 +130,11 @@ def about():
     first = next(block for block in intro if block.strip() and not block.startswith("#"))
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
     major, minor, _ = workspace["package"]["version"].split(".")
-    gpui = workspace["dependencies"]["gpui"]
-    adapter = tomllib.loads((ROOT / "crates/ginga-gpui/Cargo.toml").read_text())
-    platform = adapter["target"]['cfg(target_os = "linux")']["dev-dependencies"]["gpui_platform"]
+    gpui, platform = pin()
     version = f"{major}.{minor}"
     notes = [
         f'Add it with `ginga = "{version}"`; for GPUI, `ginga-gpui = "{version}"`, which pins `{gpui["package"]} {gpui["version"]}`: an app must use the same GPUI, or the compiler says "expected `Pixels`, found `Pixels`".',
-        f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = ["x11", "wayland", "font-kit"] }}`.',
+        f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = {json.dumps(platform["features"])} }}`.',
         f'GPUI {gpui["version"].lstrip("=")} starts its reduced-motion flag off and never reads the desktop\'s setting: the app turns it on with `cx.set_reduce_motion(true)`, and the adapter follows it.',
         "Engine examples on these pages run as tests on every change; each engine recipe is a whole `main.rs`. GPUI recipes are whole gallery views that CI compiles.",
         "Check motion without a screen: `sample(now)` returns the value at any time, and `Trace::of(&motion, start, step)` writes it down as text.",
@@ -143,6 +180,10 @@ def broken_links(files):
 def main():
     assert absolute("[x](../gpui/look.md#y)", "engine/motion.md") == f"[x]({SITE}gpui/look.html#y)"
     assert absolute("[x](#y) [z](https://a.b/c.md)", "cost.md") == "[x](#y) [z](https://a.b/c.md)"
+
+    stale = stale_pins()
+    if stale:
+        sys.exit("The app's GPUI lines differ from the workspace's pin:\n" + "\n".join(stale))
 
     summary = list(pages())
     named = {page for _, _, page in summary}

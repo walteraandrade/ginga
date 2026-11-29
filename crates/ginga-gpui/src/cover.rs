@@ -44,6 +44,7 @@ impl<T> CoverExt for Shown<'_, T> {
             leaving: self.phase == Phase::Exiting,
             marks: None,
             mark: None,
+            focus_may_be_inside: true,
         }
     }
 }
@@ -55,6 +56,7 @@ impl<T> CoverExt for Drawn<'_, T> {
             leaving: self.phase() == Phase::Exiting,
             marks: Some(self.marks.clone()),
             mark: None,
+            focus_may_be_inside: true,
         }
     }
 }
@@ -75,6 +77,18 @@ pub struct Covered<E> {
     marks: Option<Rc<RefCell<Marks>>>,
     /// The mark this cover took, set as it is prepainted.
     mark: Option<FocusHandle>,
+    /// Whether the focus may be inside, so that the cover must check it.
+    focus_may_be_inside: bool,
+}
+
+impl<E> Covered<E> {
+    /// Says the focus is not inside, so the cover makes no handle and defers
+    /// no check while it leaves. Only for a caller that knows: `present`,
+    /// whose mark around every content tells it from the last frame.
+    pub(crate) fn focus_outside(mut self) -> Self {
+        self.focus_may_be_inside = false;
+        self
+    }
 }
 
 /// The element's own style, so a covered element can still be styled, such
@@ -123,7 +137,7 @@ impl<E: Coverable> Element for Covered<E> {
             }
             covered = covered.child(div().absolute().inset_0().occlude());
             // With nothing focused in the window there is nothing to take.
-            if window.focused(cx).is_some() {
+            if self.focus_may_be_inside && window.focused(cx).is_some() {
                 // A handle of this frame's, tracked only while leaving:
                 // tracked always, a click on the content would focus it.
                 // The check waits until the frame is drawn, so it reads the

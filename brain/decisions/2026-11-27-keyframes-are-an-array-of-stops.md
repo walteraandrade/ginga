@@ -19,5 +19,6 @@
 **What follows from it.**
 
 - A value is found by a linear search over the stops. Keyframes have a handful of stops; a binary search would only pay past dozens.
+- Each stop is kept with its value's channels, worked out in `Keyframes::new`, so a frame converts only the value it gives back (#107). The channels sit beside each stop, not in an array of their own: a separate array made the one-channel case 21 instructions per frame slower under cachegrind, while packed with the stop both it and a color got faster (349 to 317, and 1,187 to 619, with the `u64` split and the period worked out once).
 - Stops at one time are allowed and are a jump. A first stop not at zero or stops out of order do not build (`KeyframesError`), and the message says what to do instead.
 - A loop forever is never settled, and `settles_at` is `None` ([[principles/settled-is-exact]]). `ginga_gpui::Keyframes::at_most_every` is how a slow loop costs less than the display's rate.

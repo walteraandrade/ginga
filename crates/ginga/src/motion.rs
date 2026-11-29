@@ -1253,6 +1253,39 @@ ms           value
         });
     }
 
+    /// `actual` is `want` to within what another machine's `exp` could move.
+    fn near(actual: f32, want: f32, at: u64) {
+        assert!(
+            (actual - want).abs() < 1e-3,
+            "{actual} at {at} ms, not {want}"
+        );
+    }
+
+    #[test]
+    fn a_new_course_while_a_spring_waits_starts_from_rest() {
+        // A delayed spring holds the value still, so a spring that takes over
+        // during the delay starts from that value at rest, not with the speed
+        // of the coast the delayed one was set during.
+        let mut motion = Motion::at(0.0);
+        motion.coast(1_000.0, Coast::QUICK, ms(0));
+        motion.set_target(0.0, Spring::SMOOTH.delay(ms(100)), ms(50));
+        let held = motion.sample(ms(80)).value;
+        motion.set_target(50.0, Spring::SMOOTH, ms(80));
+        assert_eq!(motion.sample(ms(80)).value, held);
+        assert_eq!(motion.velocity(ms(80)), [0.0]);
+        // With the coast's 606.5 per second it was at 47.180, 52.057 and
+        // 56.385, past its target of 50.
+        for (at, want) in [(80, 39.347), (96, 39.632), (112, 40.316), (200, 45.334)] {
+            near(motion.sample(ms(at)).value, want, at);
+        }
+        let settle = motion.settles_at().unwrap();
+        assert!(
+            settle > ms(820) && settle < ms(840),
+            "settles at {settle:?}"
+        );
+        assert_eq!(motion.sample(settle).value, 50.0);
+    }
+
     #[test]
     fn a_spring_waiting_out_its_delay_has_no_speed() {
         // Even when it was set while the value coasted, and a coast's own

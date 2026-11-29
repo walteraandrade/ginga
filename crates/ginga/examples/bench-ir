@@ -1,0 +1,21 @@
+#!/bin/sh
+# Instructions per frame of one bench case, under valgrind's cachegrind.
+#
+#   crates/ginga/examples/bench-ir "<case name>" [moving|settled]
+#
+# It plays the case's round once and the bench without a round, and divides
+# the difference by the frames of that round. The harness's own loop is counted
+# too, as in the bench's times: `bench-ir "harness alone (an empty frame)"`.
+set -eu
+case_name=$1
+which=${2:-moving}
+cargo build --quiet --release -p ginga --example bench
+bench="${CARGO_TARGET_DIR:-$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')}/release/examples/bench"
+refs() {
+    valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$bench" --ir "$@" 2>&1 >/dev/null |
+        sed -n 's/.*I *refs: *//p' | tr -d ,
+}
+frames=$("$bench" --ir "$case_name" "$which")
+base=$(refs none)
+with=$(refs "$case_name" "$which")
+echo "$case_name, $which: $(( (with - base) / frames )) instructions per frame"

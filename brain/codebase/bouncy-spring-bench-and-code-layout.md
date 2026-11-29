@@ -13,3 +13,5 @@ Issue #6 asked why a one-channel spring benchmarked slower than a four-channel o
 Sharing the distance formula between `Phase::left` and `Phase::apply` through a helper was tried in review and reverted: valgrind counted 252 instructions per four-channel frame against 165, though the bench's one-channel bouncy case got faster with it. The bench alone would have called it a win.
 
 **So:** #6's measure is now instructions per frame. A few ns of difference between bench cases is not evidence by itself. Check instruction counts under valgrind before changing code for it.
+
+**How to count.** `crates/ginga/examples/bench-ir "<case>" [moving|settled]` gives instructions per frame for one bench case under cachegrind (#102). The bench has a case for every path an app pays per frame: springs, tweens, a coast, colors, keyframes, a look, a list's frame and sync, a sequence and a map. Its counts include `toward` and the harness's loop, so they read a little higher than counts of `sample` alone.

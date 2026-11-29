@@ -427,8 +427,17 @@ mod tests {
     fn a_frame_reads_the_amount_once_and_draws_what_a_sample_does() {
         let mut presence = Presence::absent();
         presence.show("toast", fade(), ms(0));
-        presence.hide(fade(), ms(200));
-        for now in [50, 100, 250, 300] {
+        let mut seen = Vec::new();
+        for (now, hide_first) in [
+            (50, false),
+            (100, false),
+            (250, true),
+            (300, false),
+            (350, false),
+        ] {
+            if hide_first {
+                presence.hide(fade(), ms(200));
+            }
             let sampled = presence
                 .sample(ms(now))
                 .map(|shown| (shown.phase, shown.progress));
@@ -436,12 +445,21 @@ mod tests {
             let framed = presence
                 .frame(ms(now))
                 .map(|shown| (shown.phase, shown.progress));
-            assert_eq!(crate::motion::samples(), 1, "at {now}");
+            seen.push((now, framed, crate::motion::samples()));
             assert_eq!(framed, sampled, "at {now}");
         }
+        // Each frame reads the amount once while there is content; those after
+        // it is let go read nothing.
+        assert_eq!(
+            seen,
+            [
+                (50, Some((Phase::Entering, 0.5)), 1),
+                (100, Some((Phase::Present, 1.0)), 1),
+                (250, Some((Phase::Exiting, 0.5)), 1),
+                (300, None, 1),
+                (350, None, 0),
+            ]
+        );
         assert!(presence.content.is_none(), "let go at 300");
-        crate::motion::samples();
-        assert!(presence.frame(ms(350)).is_none());
-        assert_eq!(crate::motion::samples(), 0, "nothing held, nothing read");
     }
 }

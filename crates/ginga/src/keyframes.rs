@@ -23,6 +23,13 @@ impl<T> Stop<T> {
     }
 }
 
+/// A stop as keyframes keep it, with its value's channels.
+#[derive(Debug, Clone, Copy)]
+struct Kept<T: Animatable> {
+    stop: Stop<T>,
+    channels: T::Channels,
+}
+
 /// Why [`Keyframes`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyframesError {
@@ -100,7 +107,9 @@ enum Rounds {
 /// for frames for as long as they are drawn.
 #[derive(Debug, Clone, Copy)]
 pub struct Keyframes<T: Animatable, const N: usize> {
-    stops: [Stop<T>; N],
+    /// Each stop with its value's channels, worked out once: a color's
+    /// are not cheap.
+    stops: [Kept<T>; N],
     rounds: Rounds,
     mirrored: bool,
     pause: Duration,
@@ -132,7 +141,10 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             }
         }
         Ok(Self {
-            stops,
+            stops: stops.map(|stop| Kept {
+                channels: stop.value.to_channels(),
+                stop,
+            }),
             rounds: Rounds::Times(1),
             mirrored: false,
             pause: Duration::ZERO,
@@ -218,7 +230,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     pub fn sample(&self, now: Duration) -> Sample<T> {
         if now < self.start {
             return Sample {
-                value: self.stops[0].value,
+                value: self.stops[0].stop.value,
                 settled: false,
             };
         }
@@ -237,7 +249,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             let value = if settles_at.is_none() {
                 self.before_its_rounds(rounds_start.saturating_sub(now))
             } else {
-                self.stops[0].value
+                self.stops[0].stop.value
             };
             return Sample {
                 value,
@@ -316,8 +328,8 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
     /// Whoever draws can show it when motion should be reduced.
     #[must_use]
     pub fn rest(&self) -> T {
-        let first = self.stops[0].value;
-        let last = self.stops[N - 1].value;
+        let first = self.stops[0].stop.value;
+        let last = self.stops[N - 1].stop.value;
         if self.round_length().is_zero() {
             return last;
         }
@@ -330,7 +342,7 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
 
     /// How long one round takes: the time of the last stop.
     fn round_length(&self) -> Duration {
-        self.stops.last().map_or(Duration::ZERO, |stop| stop.at)
+        self.stops.last().map_or(Duration::ZERO, |kept| kept.stop.at)
     }
 
     /// The value `at` into a round played forward.
@@ -338,31 +350,32 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
         // At the end of a round the value is on the last stop, also when the
         // stop before it is at the same time: a jump at the end.
         if at >= self.round_length() {
-            return self.stops[N - 1].value;
+            return self.stops[N - 1].stop.value;
         }
         // The first stop at or after `at`; the one before it is where the
         // segment starts.
         let to = self
             .stops
             .iter()
-            .position(|stop| stop.at >= at)
+            .position(|kept| kept.stop.at >= at)
             .unwrap_or(N - 1);
         if to == 0 {
-            return self.stops[0].value;
+            return self.stops[0].stop.value;
         }
         let (from, to) = (&self.stops[to - 1], &self.stops[to]);
-        let length = to.at.saturating_sub(from.at).as_secs_f32();
+        let (from, to) = ((&from.stop, &from.channels), (&to.stop, &to.channels));
+        let length = to.0.at.saturating_sub(from.0.at).as_secs_f32();
         let progress = if length > 0.0 {
-            at.saturating_sub(from.at).as_secs_f32() / length
+            at.saturating_sub(from.0.at).as_secs_f32() / length
         } else {
             1.0
         };
-        let eased = to.easing.at(progress.clamp(0.0, 1.0));
-        let mut value = from.value.to_channels();
+        let eased = to.0.easing.at(progress.clamp(0.0, 1.0));
+        let mut value = *from.1;
         for (place, target) in value
             .as_mut()
             .iter_mut()
-            .zip(to.value.to_channels().as_ref())
+            .zip(to.1.as_ref())
         {
             *place += (target - *place) * eased;
         }

@@ -97,4 +97,50 @@ mod adapter_blocks {
     fn a_block_with_code_that_is_never_closed_fails() {
         let _ = without_adapter_blocks("look.md", "```rust\nlet x = 1;\nlet y = 2;\n");
     }
+
+    #[test]
+    fn a_longer_fence_holds_a_shorter_one() {
+        let page = format!("````md\n```rust\n{LOOK}\n```\n````\ntext\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), page);
+    }
+
+    #[test]
+    fn a_tilde_block_that_only_includes_the_adapters_files_is_left_out() {
+        let page = format!("~~~rust\n{LOOK}\n```\n~~~\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), page);
+        let page = format!("~~~rust\n{LOOK}\n~~~~\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), "\n\n\n");
+    }
+
+    #[test]
+    fn a_plain_fence_opens_a_block() {
+        let page = format!("```\n{LOOK}\n```\n");
+        assert_eq!(without_adapter_blocks("look.md", &page), "\n\n\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn a_block_ignored_on_one_target_fails() {
+        let _ = without_adapter_blocks("look.md", "```rust,ignore-linux\nlet x = 1;\n```\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn a_long_fence_marked_ignore_fails() {
+        let _ = without_adapter_blocks("look.md", "````ignore\nlet x = 1;\n````\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "look.md has an `ignore` block")]
+    fn a_tilde_fence_marked_ignore_fails() {
+        let _ = without_adapter_blocks("look.md", "~~~rust,ignore\nlet x = 1;\n~~~\n");
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "look.md has a code block that is never closed: end it with a line of ````"
+    )]
+    fn a_shorter_fence_does_not_close_a_longer_one() {
+        let _ = without_adapter_blocks("look.md", "````rust\nlet x = 1;\n```\n");
+    }
 }

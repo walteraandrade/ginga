@@ -10,6 +10,30 @@ const COMPILED_DIRS: [&str; 2] = [
     "crates/ginga-gpui/examples/gallery/",
 ];
 
+/// A fence that opens or closes a code block: its character, its length and
+/// its info string. Three or more backticks or tildes, as `CommonMark` says;
+/// a backtick fence's info string has no backtick.
+fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let line = line.trim_start();
+    let mark = line.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let length = line.chars().take_while(|c| *c == mark).count();
+    let info = &line[length..];
+    (length >= 3 && !(mark == '`' && info.contains('`'))).then_some((mark, length, info))
+}
+
+/// Whether `line` closes a block opened by `length` of `mark`: the same
+/// character, at least as many, and nothing after but whitespace.
+fn closes(line: &str, mark: char, length: usize) -> bool {
+    fence(line).is_some_and(|(m, n, info)| m == mark && n >= length && info.trim().is_empty())
+}
+
+/// Whether rustdoc skips a block with this info string: it splits the string
+/// on commas and whitespace, and `ignore-<target>` skips it on that target.
+fn ignored(info: &str) -> bool {
+    info.split(|c: char| c == ',' || c.is_whitespace())
+        .any(|word| word == "ignore" || word.starts_with("ignore-"))
+}
+
 /// Whether `line` is one `{{#include path}}` of a file the adapter compiles,
 /// with nothing else on the line.
 fn includes_a_compiled_file(line: &str) -> bool {
@@ -29,20 +53,13 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
     let mut kept = String::new();
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
-        let Some(info) = line
-            .trim_start()
-            .strip_prefix("```")
-            .filter(|info| !info.trim().is_empty())
-        else {
+        let Some((mark, length, info)) = fence(line) else {
             kept.push_str(line);
             kept.push('\n');
             continue;
         };
-        // rustdoc splits an info string on commas and whitespace.
         assert!(
-            !info
-                .split(|c: char| c == ',' || c.is_whitespace())
-                .any(|word| word == "ignore"),
+            !ignored(info),
             "{page} has an `ignore` block, which no test compiles: write an engine example \
              as a `rust` block, or include a GPUI one from a file in {} with \
              `{{{{#include file:anchor}}}}`",
@@ -52,14 +69,15 @@ fn without_adapter_blocks(page: &str, text: &str) -> String {
         let mut closed = false;
         for line in lines.by_ref() {
             block.push(line);
-            if line.trim_start().starts_with("```") {
+            if closes(line, mark, length) {
                 closed = true;
                 break;
             }
         }
         assert!(
             closed,
-            "{page} has a code block that is never closed: end it with a line of ```"
+            "{page} has a code block that is never closed: end it with a line of {}",
+            mark.to_string().repeat(length)
         );
         let body = &block[1..block.len() - 1];
         let dropped = body.iter().any(|line| !line.trim().is_empty())

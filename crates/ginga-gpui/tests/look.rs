@@ -420,6 +420,7 @@ fn under_reduced_motion_a_look_keeps_its_fade_and_drops_its_movement(cx: &mut Te
 }
 
 #[gpui::test]
+#[deny(unfulfilled_lint_expectations)]
 fn a_look_left_unused_must_warn_and_never_moves(cx: &mut TestAppContext) {
     let state = LookState::default();
     // `#[must_use]` on `Looked` warns here. The `#[expect]` is the guard, and only

@@ -109,3 +109,13 @@ fn it_is_drawn_as_a_declared_look_at_rest_is(cx: &mut TestAppContext) {
     let declared = draw(true, cx);
     assert_eq!(draw(false, cx), declared);
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_with_look_left_unused_must_warn() {
+    #[expect(unused_must_use, reason = "a `WithLook` that is dropped must warn")]
+    div().with_look(Look::new().width(100.));
+}

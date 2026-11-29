@@ -408,3 +408,13 @@ fn part_of_the_way_open_only_its_height_is_cut(cx: &mut TestAppContext) {
         "what sticks out at the side takes a click"
     );
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn an_opened_element_left_unused_must_warn() {
+    #[expect(unused_must_use, reason = "a `Opened` that is dropped must warn")]
+    div().opened("box", 1.);
+}

@@ -442,3 +442,13 @@ fn a_card_that_changes_size_on_the_way_is_reached_with_no_jump(cx: &mut TestAppC
     );
     assert_eq!(stage.after(16), "-");
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_shared_element_left_unused_must_warn() {
+    #[expect(unused_must_use, reason = "a `Shared` that is dropped must warn")]
+    div().shared("mark", Tween::new(ms(100), Easing::Linear));
+}

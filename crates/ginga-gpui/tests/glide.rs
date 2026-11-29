@@ -307,3 +307,13 @@ fn under_reduced_motion_it_holds_for_the_delay_then_is_in_place(cx: &mut TestApp
     assert_eq!(x(&drawn), 100.0, "then it is in its place at once");
     assert_eq!(after(16, &window, cx), 0);
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_glide_left_unused_must_warn() {
+    #[expect(unused_must_use, reason = "a `Glides` that is dropped must warn")]
+    div().glides("row", Tween::new(ms(100), Easing::Linear));
+}

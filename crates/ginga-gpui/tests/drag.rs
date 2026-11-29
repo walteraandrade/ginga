@@ -447,3 +447,19 @@ fn the_offset_adds_to_an_elements_own_place(cx: &mut TestAppContext) {
     press(cx, at(125., 45.));
     assert!(card.is_held(), "taken at its own place plus the offset");
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_draggable_left_unused_must_warn() {
+    let card = DragState::default();
+    #[expect(unused_must_use, reason = "a `Dragged` that is dropped must warn")]
+    div().draggable(&card, Drag::new());
+    assert_eq!(
+        card.offset(),
+        point(px(0.), px(0.)),
+        "never drawn, never moved"
+    );
+}

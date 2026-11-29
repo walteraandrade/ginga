@@ -37,7 +37,7 @@ The book builds with `mdbook 0.4.52`, the one CI uses: `cargo install mdbook --v
 - Keep it small. Before adding a call, check that the ones in the book cannot do the job.
 - A thing that leaves stays drawable: `Presence` and `PresenceList` keep its content until the way out is over. They never decide what leaving looks like; they give a phase and a progress.
 - An invalid value does not build. Where a constructor can fail, it returns an error whose message says what to use instead.
-- Every public item has a doc comment, and every doc example runs as a test: the README's, through `crates/ginga/src/lib.rs`, and the book's, through the unpublished `ginga-book` crate in `book/`, which runs every page `book/src/SUMMARY.md` links. A GPUI example is compiled by `cargo test -p ginga-gpui`: in the adapter's doc comments, and in the book, where a page includes it from `crates/ginga-gpui/tests/book/` with `{{#include file:anchor}}`. No example is `ignore`.
+- Every public item has a doc comment, and every doc example is a test. An engine example runs: the README's, through `crates/ginga/src/lib.rs`, and the book's, through the unpublished `ginga-book` crate in `book/`, which runs every page `book/src/SUMMARY.md` links. A GPUI example is compiled, not run, by `cargo test -p ginga-gpui`: in the adapter's doc comments, and in the book, where a page includes it from `crates/ginga-gpui/tests/book/` with `{{#include file:anchor}}`. No example is `ignore`.
 - Names say what a thing does in plain words: `toward`, `jump_to`, `settled`.
 
 ## Checking motion

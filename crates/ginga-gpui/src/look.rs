@@ -391,7 +391,10 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
             .map(|(schedule, role)| (schedule, *role, schedule.time_at(instant)));
         if let Some((schedule, role, variant_now)) = scheduled {
             if schedule.waits_for_children(role) {
-                window.request_animation_frame();
+                // No frame is asked for here: a frame laid out and not
+                // prepainted, as in a closed `.opened`, holds again on every
+                // frame and would ask forever. `finish` asks, once there is a
+                // course to follow.
                 let held = Held {
                     look,
                     transitions,
@@ -415,10 +418,11 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     }
 
     /// Changes course as `held` says, at the parent's place in the
-    /// schedule, now that its children said when they end.
+    /// schedule, now that its children said when they end, and asks for a
+    /// frame while the new course moves.
     /// Its delay and its end are counted from the frame's time read in
     /// layout, as its motion is, not from a second read of the clock.
-    fn finish(&self, moving: &mut Moving, held: &Held) {
+    fn finish(&self, moving: &mut Moving, held: &Held, window: &mut Window) {
         let Some((schedule, role)) = &self.variant else {
             return;
         };
@@ -434,6 +438,9 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
             held.now,
             held.variant_now,
         );
+        if !moving.motion.sample(held.now).settled {
+            window.request_animation_frame();
+        }
     }
 
     /// Takes this frame's look and lays the element out with it. A held
@@ -747,13 +754,13 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
             match (&self.keep, id) {
                 (Keep::Owned(state), _) => {
                     if let Some(moving) = state.0.borrow_mut().as_mut() {
-                        self.finish(moving, &held);
+                        self.finish(moving, &held, window);
                     }
                 }
                 (Keep::Id(_), Some(id)) => {
-                    window.with_element_state(id, |moving: Option<Moving>, _| {
+                    window.with_element_state(id, |moving: Option<Moving>, window| {
                         let mut moving = moving.expect("laid out in this frame");
-                        self.finish(&mut moving, &held);
+                        self.finish(&mut moving, &held, window);
                         ((), moving)
                     });
                 }

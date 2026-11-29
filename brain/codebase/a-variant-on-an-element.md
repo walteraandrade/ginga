@@ -14,6 +14,8 @@
 
 GPUI lays out a parent's children inside the parent's `request_layout`, but a cached view of children only in prepaint. A parent with `Order::ChildrenFirst` keeps its old course for this frame and keeps a `Held` change in the element. Its value this frame is the one it would have anyway, because a delayed motion holds still. In its own `prepaint`, after its children's, every child inside it has said when it ends, and `finish` sets the target at the frame's time with the right delay. It reaches the motion again with a second `with_element_state` call on its id in the same frame, which GPUI allows: it looks in the next frame's states first.
 
+The `Held` lives in the element, not in its state, so state stays as small as before (#112). A frame can lay an element out and skip its prepaint: `.opened(.., 0.0)` measures closed content, and a `.shared` element's first frame only measures. So the parent hears the new name (`Moving::heard`) only in `finish`, and the next frame finds the name still new and holds the change again. Setting `heard` in layout made that next frame go at once, off the schedule, and tell no end. `tests/variant.rs` has a test inside `.opened`.
+
 ## Rendering again
 
 Each element tells the handle which view drew it (`window.current_view()`). `Variant::set` notifies those views and forgets them, and they register again when they draw. This is how a cached view of children learns of the change. Without it no view renders, and the tests in `tests/variant.rs` fail.

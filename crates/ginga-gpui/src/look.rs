@@ -416,8 +416,8 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     }
 
     /// Changes course as `held` says, at the parent's place in the
-    /// schedule, now that its children said when they end, and asks for a
-    /// frame while the new course moves.
+    /// schedule, now that its children said when they end, and asks for the
+    /// frame that draws it.
     /// Its delay and its end are counted from the frame's time read in
     /// layout, as its motion is, not from a second read of the clock.
     fn finish(&self, moving: &mut Moving, held: &Held, window: &mut Window) {
@@ -436,9 +436,9 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
             held.now,
             held.variant_now,
         );
-        if !moving.motion.sample(held.now).settled {
-            window.request_animation_frame();
-        }
+        // This frame was laid out at the old look, so one more frame draws
+        // the new course, even one that is settled at once.
+        window.request_animation_frame();
     }
 
     /// Takes this frame's look and lays the element out with it. A held

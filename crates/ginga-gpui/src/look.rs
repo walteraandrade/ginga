@@ -377,13 +377,11 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         };
         // Only a change of look that comes with a new name follows the
         // schedule: a hover or a change of the app's own goes at once.
-        let mut new_name = false;
-        let mut count = moving.heard;
-        if let Some((schedule, _)) = &self.variant {
+        let count = self.variant.as_ref().map_or(moving.heard, |(schedule, _)| {
             schedule.drawn_by(window.current_view());
-            count = schedule.changes();
-            new_name = count != moving.heard;
-        }
+            schedule.changes()
+        });
+        let new_name = count != moving.heard;
         let scheduled = self
             .variant
             .as_ref()

@@ -262,10 +262,10 @@ fn list_frame() -> Case {
     );
     // The first frame on which no row is moving: a row's place settles at its
     // own precision, not at an `f32` motion's.
-    let settle = (0..)
+    let settle = (0..600)
         .map(|n| FRAME * n)
         .find(|&at| rows.sample(at).all(|row| !row.moving()))
-        .expect("the rows settle");
+        .expect("the rows settle within 10 s");
     case(
         "list of 100 placed rows, frame",
         Some(settle),

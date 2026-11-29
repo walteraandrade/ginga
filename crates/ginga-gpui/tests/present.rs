@@ -33,6 +33,8 @@ struct Stage {
     drawn: Drawn,
     clicks: Rc<Cell<u32>>,
     focus: FocusHandle,
+    /// The focus handle content named `other` tracks in place of `focus`.
+    other: FocusHandle,
     /// A 10 px square beside the stage, outside it, that tracks a focus handle.
     outside: FocusHandle,
     /// The contents found gone, in the order they went.
@@ -79,7 +81,8 @@ impl Render for Stage {
             None => {}
         }
         let fade = Tween::new(ms(100), Easing::Linear).delay(self.delay);
-        let (drawn, clicks, focus) = (self.drawn.clone(), self.clicks.clone(), self.focus.clone());
+        let (drawn, clicks) = (self.drawn.clone(), self.clicks.clone());
+        let (focus, other) = (self.focus.clone(), self.other.clone());
         let shown = present(
             "stage",
             self.wanted.get(),
@@ -89,7 +92,7 @@ impl Render for Stage {
                 div()
                     .id(name)
                     .size(px(50.))
-                    .track_focus(&focus)
+                    .track_focus(if name == "other" { &other } else { &focus })
                     .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
                     .child(
                         canvas(
@@ -147,6 +150,7 @@ struct Opened<'a> {
     drawn: Drawn,
     clicks: Rc<Cell<u32>>,
     focus: FocusHandle,
+    other: FocusHandle,
     outside: FocusHandle,
     gone: Gone,
     renders: Rc<Cell<u32>>,
@@ -170,13 +174,15 @@ fn open_with<'a>(
         Gone::default(),
         Rc::new(Cell::new(0)),
     );
-    let (focus, outside) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
+    let (focus, other, outside) =
+        cx.update(|cx| (cx.focus_handle(), cx.focus_handle(), cx.focus_handle()));
     let (view, cx) = cx.add_window_view({
-        let (wanted, drawn, clicks, focus, outside, gone, renders) = (
+        let (wanted, drawn, clicks, focus, other, outside, gone, renders) = (
             wanted.clone(),
             drawn.clone(),
             clicks.clone(),
             focus.clone(),
+            other.clone(),
             outside.clone(),
             gone.clone(),
             renders.clone(),
@@ -189,6 +195,7 @@ fn open_with<'a>(
             drawn,
             clicks,
             focus,
+            other,
             outside,
             gone,
             renders,
@@ -206,6 +213,7 @@ fn open_with<'a>(
         drawn,
         clicks,
         focus,
+        other,
         outside,
         gone,
         renders,
@@ -323,6 +331,33 @@ fn content_that_has_the_focus_loses_it_when_its_way_out_starts(cx: &mut TestAppC
         !stage.cx.update(|window, _| focus.is_focused(window)),
         "the focus left with it on the frame its way out starts"
     );
+}
+
+#[gpui::test]
+fn content_a_swap_sends_away_loses_the_focus_and_takes_no_clicks(cx: &mut TestAppContext) {
+    let mut stage = open(cx, Some("field"), Swap::Sync);
+    stage.after(100);
+    let (focus, other) = (stage.focus.clone(), stage.other.clone());
+    stage.focus(&focus);
+    stage.want(Some("other"));
+    assert!(
+        !stage.is_focused(&focus),
+        "the focus left with it on the frame its way out starts"
+    );
+    stage.focus(&other);
+    assert_eq!(stage.after(50), [("field", -20.), ("other", 20.)]);
+    assert!(stage.is_focused(&other), "the arriving one keeps its focus");
+    // Only the leaving one lies at 80 to 120 px down; the arriving one
+    // starts at 120.
+    stage
+        .cx
+        .simulate_click(point(px(25.), px(100.)), Modifiers::none());
+    assert_eq!(stage.clicks.get(), 0, "the leaving one takes no click");
+    assert!(stage.is_focused(&other), "nor the focus from the pointer");
+    stage
+        .cx
+        .simulate_click(point(px(25.), px(150.)), Modifiers::none());
+    assert_eq!(stage.clicks.get(), 1, "the arriving one takes its click");
 }
 
 #[gpui::test]

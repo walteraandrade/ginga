@@ -291,10 +291,13 @@ impl<K, T> PresenceList<K, T> {
             if let (Some(from), Some(place)) = (swept_from.take(), place) {
                 moved += place - from;
             }
-            let at_rest = entry
-                .position
-                .as_ref()
-                .is_some_and(|position| position.sample(now).settled);
+            // Nothing before it was let go: it has no move to take, and its
+            // position is not read.
+            let at_rest = moved != 0.0
+                && entry
+                    .position
+                    .as_ref()
+                    .is_some_and(|position| position.sample(now).settled);
             if at_rest {
                 entry.swept -= moved;
             }
@@ -1008,6 +1011,39 @@ ms        3       1       2
                 assert!((drawn - last).abs() < 7.0, "at {now}: {last} then {drawn}");
             }
             last = Some(drawn);
+        }
+    }
+
+    #[test]
+    fn a_frame_with_nothing_let_go_reads_each_motion_once_as_a_sample_does() {
+        let mut rows = PresenceList::new();
+        list(&[1, 2, 3, 4], 0, &mut rows);
+        lay_out(&mut rows, glide(), 0);
+        rows.place_all(|index, _| index as f32 * 40.0 + 40.0, glide(), ms(0));
+        for (now, what) in [(50, "travelling"), (1_000, "at rest")] {
+            crate::motion::samples();
+            drop(rows.frame(ms(now)));
+            assert_eq!(
+                crate::motion::samples(),
+                0,
+                "{what}: the sweep reads nothing"
+            );
+            let framed: Vec<_> = rows
+                .frame(ms(now))
+                .map(|row| (*row.key, row.phase, row.progress, row.offset, row.moving()))
+                .collect();
+            let by_frame = crate::motion::samples();
+            let sampled: Vec<_> = rows
+                .sample(ms(now))
+                .map(|row| (*row.key, row.phase, row.progress, row.offset, row.moving()))
+                .collect();
+            assert_eq!(framed, sampled, "{what}");
+            assert_eq!(by_frame, crate::motion::samples(), "{what}");
+            assert_eq!(
+                by_frame,
+                2 * framed.len(),
+                "{what}: an amount and a position each"
+            );
         }
     }
 

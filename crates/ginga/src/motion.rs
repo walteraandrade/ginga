@@ -336,6 +336,8 @@ impl<T: Animatable> Motion<T> {
     /// readers can ask, in any order of time.
     #[must_use]
     pub fn sample(&self, now: Duration) -> Sample<T> {
+        #[cfg(test)]
+        SAMPLES.set(SAMPLES.get() + 1);
         // Settled first, and apart from the rest: a frame of a settled motion,
         // the most common kind, then pays nothing for what a moving one needs.
         if self.has_settled(now) {
@@ -637,6 +639,18 @@ fn finite<C: AsMut<[f32]>>(mut channels: C) -> C {
         }
     }
     channels
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static SAMPLES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// How many times, on this thread, any motion was sampled since this was
+/// last asked: for a test of how often a frame reads its motions.
+#[cfg(test)]
+pub(crate) fn samples() -> usize {
+    SAMPLES.take()
 }
 
 #[cfg(test)]

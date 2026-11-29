@@ -164,14 +164,19 @@ impl<T: Animatable> Motion<T> {
         let transition = transition.into();
         let delay = transition.start_delay();
         // Only a spring that starts now carries the speed on. A delayed motion
-        // waits still, so it starts from rest, and `Read::Value` reads no speed.
+        // waits still, so it starts from rest.
         let read = match transition {
             Transition::Spring(spring) if delay.is_zero() && !spring.is_instant() => {
                 Read::ValueAndSpeed
             }
             _ => Read::Value,
         };
-        let state = self.state(now, read);
+        let mut state = self.state(now, read);
+        if let Read::Value = read {
+            // A coast read for its value alone still gives its speed, which
+            // is not to be read: a motion that starts from rest gets none.
+            state.velocity = T::Channels::default();
+        }
         self.goal = target;
         self.target = channels;
         let start = now.saturating_add(delay);
@@ -1287,16 +1292,23 @@ ms           value
     }
 
     #[test]
-    fn a_spring_waiting_out_its_delay_has_no_speed() {
-        // Even when it was set while the value coasted, and a coast's own
-        // speed was there to be kept.
+    fn a_spring_set_during_a_coast_waits_and_starts_from_rest() {
+        // A coast's own speed was there to be kept, and is not: the spring
+        // waits with no speed, starts from rest when its delay ends, and
+        // heads for its target from there.
         let mut motion = Motion::at(0.0);
         motion.coast(1_000.0, Coast::QUICK, ms(0));
         motion.set_target(0.0, Spring::SMOOTH.delay(ms(100)), ms(50));
         let held = motion.sample(ms(50)).value;
-        for millis in [50, 100, 149] {
+        for millis in [50, 100, 149, 150] {
             assert_eq!(motion.sample(ms(millis)).value, held, "at {millis} ms");
             assert_eq!(motion.velocity(ms(millis)), [0.0], "at {millis} ms");
         }
+        // With the coast's 606.5 per second it went away from its target
+        // first: 45.842 at 166 ms and 45.857 at 200 ms.
+        for (at, want) in [(150, 39.347), (166, 38.294), (200, 32.030), (300, 12.516)] {
+            near(motion.sample(ms(at)).value, want, at);
+        }
+        assert!(motion.velocity(ms(166))[0] < 0.0, "it heads for its target");
     }
 }

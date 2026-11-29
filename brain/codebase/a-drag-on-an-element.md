@@ -10,6 +10,7 @@ How `ginga_gpui::Dragged` follows the pointer, and the traps it avoids (#32).
 - The press stops propagation, so only the topmost draggable under the pointer is taken: `HitboxBehavior::Normal` does not hide the hitboxes beneath.
 - The press listener is registered before the element's children paint. GPUI runs bubble listeners last-registered first, so a child's listener runs before it: a button inside a card that stops the press keeps the card from being taken. Registered after, the card would take every press first. A test covers it.
 - A move with the left button up, while held, is a release that was lost (outside the window): the element is let go there.
+- The move and release listeners hear every move in the window, so they check that the element is held before they read its clock: an idle draggable costs no clock read per move (#110). The clock itself starts at the element's first frame, which reads it while not held.
 
 ## Where the element is
 

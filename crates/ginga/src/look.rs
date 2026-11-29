@@ -1082,6 +1082,24 @@ ms               x           y     opacity
     }
 
     #[test]
+    fn a_look_ends_with_a_value_that_keeps_a_longer_course() {
+        let slow = Tween::new(ms(300), Easing::Linear);
+        let mut card = LookMotion::at(Look::new().width(0.0).opacity(0.0));
+        card.set_target(Look::new().width(300.0).opacity(0.0), slow, ms(0));
+        card.set_target(Look::new().width(300.0).opacity(1.0), glide(), ms(50));
+        assert_eq!(card.settles_at(), Some(ms(300)), "the width ends last");
+        // Past the opacity's end, and two thirds of the width's way.
+        let sample = card.sample(ms(200));
+        let width = sample.value.width.unwrap();
+        assert!(
+            (width - 200.0).abs() < 1e-3,
+            "the width still moves: {width}"
+        );
+        assert_eq!(sample.value.opacity, Some(1.0));
+        assert!(!sample.settled);
+    }
+
+    #[test]
     fn a_value_dropped_while_it_moves_and_named_again_takes_its_value_at_once() {
         let mut card = LookMotion::at(Look::new().width(0.0).opacity(0.0));
         card.set_target(Look::new().width(100.0).opacity(1.0), glide(), ms(0));

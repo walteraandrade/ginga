@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use ginga_gpui::{Easing, Look, LookExt, LookState, Order, Tween, Variant};
+use ginga_gpui::{Easing, Look, LookExt, LookState, OpenExt, Order, Tween, Variant};
 use gpui::{
     AnyView, AppContext, Bounds, Context, Entity, IntoElement, ParentElement, Pixels, Render,
     StyleRefinement, Styled, TestAppContext, Window, WindowHandle, canvas, div, px, size,
@@ -104,6 +104,8 @@ struct Panel {
     states: Option<[LookState; 3]>,
     /// Widens every element, for a change of look that is not a change of name.
     extra: f32,
+    /// How far open a box around the panel is, when there is one.
+    opened: Option<f32>,
 }
 
 impl Render for Panel {
@@ -118,10 +120,17 @@ impl Render for Panel {
         };
         // The rows are laid out inside the panel, so a panel that goes after
         // them hears when they end before it changes course.
-        measured(0, &self.widths)
+        let panel = measured(0, &self.widths)
             .look("panel", width(self.menu.name(), self.extra), glide())
             .leads(&self.menu)
-            .child(children)
+            .child(children);
+        match self.opened {
+            Some(progress) => div()
+                .child(panel)
+                .opened("box", progress)
+                .into_any_element(),
+            None => panel.into_any_element(),
+        }
     }
 }
 
@@ -147,6 +156,7 @@ fn open(cx: &mut TestAppContext, order: Order, drawn: Drawn) -> Opened {
             menu,
             widths,
             extra: 0.,
+            opened: None,
         }
     });
     cx.run_until_parked();
@@ -219,6 +229,46 @@ const THE_PANEL_AFTER_ITS_ROWS: &str = "  ms  panel  row0  row1  row2
  250    50   100   100   100
  300   100   100   100   100
 ";
+
+#[gpui::test]
+fn a_panel_laid_out_closed_on_its_change_waits_for_its_rows_once_open(cx: &mut TestAppContext) {
+    let menu = open(cx, Order::ChildrenFirst, Drawn::Inside);
+    let opened = |progress, cx: &mut TestAppContext| {
+        menu.window
+            .update(cx, |panel, _, cx| {
+                panel.opened = Some(progress);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+    };
+    // Closed, the panel is laid out, to be measured, and never prepainted,
+    // on the frame its name changes.
+    opened(0., cx);
+    menu.set(Menu::Open, cx);
+    menu.after(50, cx);
+    opened(1., cx);
+    // Open 50 ms after the change, the panel still waits for its rows, as
+    // it does when drawn all along: the table's 0 is the change's 50.
+    assert_eq!(
+        menu.table(250, cx),
+        "  ms  panel  row0  row1  row2
+   0     0    50     0     0
+  50     0   100    50     0
+ 100     0   100   100    50
+ 150     0   100   100   100
+ 200    50   100   100   100
+ 250   100   100   100   100
+"
+    );
+    // And it told the schedule when it ends: 300 ms after the change. The
+    // handle's `Debug` is the one place that shows it.
+    let variant = format!("{:?}", menu.menu);
+    assert!(
+        variant.contains("parent_ends: Some(300ms)"),
+        "the panel's end is not on the schedule: {variant}"
+    );
+}
 
 #[gpui::test]
 fn the_rows_follow_the_panel_one_step_apart(cx: &mut TestAppContext) {

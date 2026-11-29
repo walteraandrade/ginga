@@ -356,7 +356,7 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         let look = self.wanted(gestures, window);
         // The frame's time, read once: the element's clock and the
         // variant's count from it.
-        let instant = cx.background_executor().now();
+        let instant = Clock::instant(cx);
         let now = moving.clock.at(instant);
         let changed = moving.motion.target() != look;
         let reduced = reduced(cx);

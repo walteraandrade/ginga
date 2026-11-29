@@ -144,14 +144,15 @@ struct Moving {
 pub struct Gestures {
     hovered: bool,
     pressed: bool,
-    /// The pointer has moved in the window since it last left it. Not drawn:
-    /// a change of it alone redraws nothing.
+    /// The pointer has moved in the window since it last left it. It picks
+    /// no look: a change of it alone redraws nothing.
     inside: bool,
 }
 
 impl Gestures {
-    /// What a look is chosen by: a change of it draws the view again.
-    fn drawn(self) -> (bool, bool) {
+    /// What picks the look, hovered and pressed: a change of it draws the
+    /// view again.
+    fn picks_the_look(self) -> (bool, bool) {
         (self.hovered, self.pressed)
     }
 }
@@ -822,7 +823,7 @@ fn listen(gestures: &Rc<Cell<Gestures>>, hitbox: Hitbox, hears: Hears, window: &
         let mut now = was;
         f(&mut now);
         gestures.set(now);
-        if now.drawn() != was.drawn() {
+        if now.picks_the_look() != was.picks_the_look() {
             cx.notify(view);
         }
     };

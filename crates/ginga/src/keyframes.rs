@@ -386,6 +386,17 @@ impl<T: Animatable, const N: usize> crate::trace::Traceable for Keyframes<T, N> 
 /// How many whole `period`s fit in `since`, and what is left.
 fn split(since: Duration, period: Duration) -> (u128, Duration) {
     const NANOS: u128 = 1_000_000_000;
+    // Times under about 584 years fit in a `u64` of nanoseconds, and a
+    // `u64` division is a single instruction where a `u128` one is a call.
+    if let (Ok(since), Ok(period)) = (
+        u64::try_from(since.as_nanos()),
+        u64::try_from(period.as_nanos()),
+    ) {
+        return (
+            u128::from(since / period),
+            Duration::from_nanos(since % period),
+        );
+    }
     let period = period.as_nanos();
     let since = since.as_nanos();
     let left = since % period;
@@ -665,6 +676,23 @@ ms           value
             50.0,
             "held in the long pause"
         );
+    }
+
+    #[test]
+    fn a_split_gives_the_same_rounds_and_rest_either_side_of_a_u64_of_nanoseconds() {
+        // The largest time whose nanoseconds fit a `u64`, and the next.
+        let fits = Duration::from_nanos(u64::MAX);
+        let past = fits + Duration::from_nanos(1);
+        let period = ms(1_200);
+        let nanos = period.as_nanos();
+        for since in [fits - Duration::from_nanos(1), fits, past, Duration::MAX] {
+            let (whole, left) = split(since, period);
+            assert_eq!(whole, since.as_nanos() / nanos, "{since:?}");
+            assert_eq!(left.as_nanos(), since.as_nanos() % nanos, "{since:?}");
+        }
+        // A period too long for a `u64` fits no whole time under it.
+        assert_eq!(split(fits, Duration::MAX), (0, fits));
+        assert_eq!(split(ms(250), ms(100)), (2, ms(50)));
     }
 
     /// The working dots' round: up over 400 ms, down over 800 ms, linear.

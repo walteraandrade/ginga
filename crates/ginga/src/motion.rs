@@ -882,7 +882,9 @@ ms           value
     }
 
     /// A value that counts how often it is split into channels, and compares
-    /// itself first as a [`Color`](crate::Color) does.
+    /// itself first as a [`Color`](crate::Color) does. Its override is a copy
+    /// of `Color`'s, so the test with it guards how `toward` asks, not
+    /// `Color` itself: the bench's `color, tween, settled` count does that.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct Counted(f32);
 
@@ -909,6 +911,36 @@ ms           value
 
     fn splits() -> usize {
         SPLITS.with(core::cell::Cell::take)
+    }
+
+    /// A value that counts how often it is split into channels, and keeps
+    /// the default comparison.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Plain(f32);
+
+    impl Animatable for Plain {
+        type Channels = [f32; 1];
+
+        fn to_channels(self) -> [f32; 1] {
+            SPLITS.with(|splits| splits.set(splits.get() + 1));
+            [self.0]
+        }
+
+        fn from_channels([value]: [f32; 1]) -> Self {
+            Self(value)
+        }
+    }
+
+    #[test]
+    fn by_default_the_target_it_is_already_going_to_is_split_once() {
+        let mut motion = Motion::at(Plain(0.0));
+        motion.toward(Plain(100.0), linear(200), ms(0));
+        splits();
+        for now in [0, 50, 100, 200, 400] {
+            motion.toward(Plain(100.0), linear(200), ms(now));
+            assert_eq!(splits(), 1, "at {now} ms");
+        }
+        assert_eq!(motion.sample(ms(100)).value, Plain(50.0));
     }
 
     #[test]

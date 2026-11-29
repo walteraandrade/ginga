@@ -382,8 +382,8 @@ impl<K: PartialEq, T> PresenceList<K, T> {
 /// match and wraps around, so a list that keeps its order, with keys added or
 /// taken anywhere, costs comparisons linear in its length; a reorder can cost
 /// more.
-fn match_keys<K: PartialEq, T, U>(
-    old: &[Entry<K, U>],
+fn match_keys<K: PartialEq, T>(
+    old: &[Entry<K, T>],
     incoming: &[(K, T)],
 ) -> (Vec<bool>, Vec<Option<usize>>) {
     let mut known = vec![None; incoming.len()];

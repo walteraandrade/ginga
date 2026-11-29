@@ -2,16 +2,8 @@
 
 Or declare on the element how it should look, and it gets there by itself. A `Look` names any of an offset from the element's own place, an opacity, a width and height, a corner radius and colors; a value it does not name stays the element's own style. The offset moves only what is painted and where the pointer finds the element: the layout does not see it, so an `absolute` element keeps its own place and slides from there.
 
-```rust,ignore
-use ginga_gpui::{Look, LookExt, Spring};
-use gpui::{Styled, div, rgb};
-
-let look = if self.open {
-    Look::new().size(320., 200.).opacity(1.)
-} else {
-    Look::new().size(160., 100.).opacity(0.6)
-};
-div().bg(rgb(0x2a2f3a)).look("card", look, Spring::SNAPPY)
+```rust
+{{#include ../../../crates/ginga-gpui/tests/book/look.rs:card}}
 ```
 
 A look can name colors too: `.background(..)`, `.text_color(..)` and `.border_color(..)` take a `Color`: `Color::hex(0x3b6ef5)`, `Color::new(r, g, b, alpha)`, `Color::TRANSPARENT`, any of them `.with_alpha(a)`, or one taken from GPUI with `ginga_gpui::color(rgb(0x3b6ef5))`. Each value is held to `0.0..=1.0`. GPUI's `Rgba` and `Hsla` can also move in a `ginga_gpui::Motion`. Colors mix in linear light with the alpha premultiplied: red on its way to blue passes through purple, never green, and a color fading in from transparent never darkens.

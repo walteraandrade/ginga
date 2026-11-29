@@ -105,29 +105,8 @@ assert!(b.moving()); // ask for another frame
 
 In a GPUI list of rows of one height, a row's place is its index times the height, known before layout. Each row is drawn `offset` away from it:
 
-```rust,ignore
-use ginga_gpui::Spring;
-use gpui::{ParentElement, Styled, div, px};
-
-const ROW: f32 = 40.;
-
-// `rows` is a `ginga_gpui::PresenceList`: it reads the frame's clock, asks
-// for the next frame while a row moves, and applies reduced motion.
-self.rows.place_all(|index, _| index as f32 * ROW, Spring::SNAPPY, cx);
-
-let rows: Vec<_> = self
-    .rows
-    .frame(window, cx)
-    .map(|row| {
-        div()
-            .h(px(ROW))
-            .relative()
-            .top(px(row.offset))
-            .opacity(row.progress)
-            .child(row.content.label.clone())
-    })
-    .collect();
-div().flex().flex_col().children(rows)
+```rust
+{{#include ../../../crates/ginga-gpui/tests/book/presence.rs:rows}}
 ```
 
 Only the place moves: GPUI cannot scale a `div`, so a row whose size changes takes its new size at once.

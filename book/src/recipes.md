@@ -320,7 +320,7 @@ These need `ginga-gpui = "0.1"` and the GPUI it pins, `gpui-pre =0.3.12`. Each i
 
 Keep the motion in the view, next to the state it animates. `toward` reads the frame's clock, asks for frames while the value moves, and goes at once under reduced motion. From [`gallery/toward.rs`](https://github.com/walteraandrade/ginga/blob/main/crates/ginga-gpui/examples/gallery/toward.rs):
 
-```rust,ignore
+```rust
 {{#include ../../crates/ginga-gpui/examples/gallery/toward.rs}}
 ```
 
@@ -328,7 +328,7 @@ Keep the motion in the view, next to the state it animates. `toward` reads the f
 
 Say how the element should look; it gets there by itself, and the motion is kept with the element's id, so the view needs no field for it. From [`gallery/look.rs`](https://github.com/walteraandrade/ginga/blob/main/crates/ginga-gpui/examples/gallery/look.rs):
 
-```rust,ignore
+```rust
 {{#include ../../crates/ginga-gpui/examples/gallery/look.rs}}
 ```
 
@@ -336,6 +336,6 @@ Say how the element should look; it gets there by itself, and the motion is kept
 
 `present` draws a thing while it is there and keeps drawing it on its way out, with no field in the view; titles swap in the same place, crossing or one after the other. From [`gallery/ways.rs`](https://github.com/walteraandrade/ginga/blob/main/crates/ginga-gpui/examples/gallery/ways.rs):
 
-```rust,ignore
+```rust
 {{#include ../../crates/ginga-gpui/examples/gallery/ways.rs}}
 ```

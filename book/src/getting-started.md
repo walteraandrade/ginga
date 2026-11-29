@@ -28,18 +28,8 @@ The adapter needs Rust 1.95 or newer, the oldest that builds its GPUI; the engin
 
 A window with the `Panel` of [In a GPUI view](gpui/view.md) in it:
 
-```rust,ignore
-use ginga_gpui::Motion;
-use gpui::{App, AppContext, WindowOptions, px};
-
-fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
-            cx.new(|_| Panel { open: true, width: Motion::at(px(0.)) })
-        })
-        .expect("a window opens");
-    });
-}
+```rust
+{{#include ../../crates/ginga-gpui/tests/book/view/getting_started.rs:window}}
 ```
 
 To follow `main` instead, depend on them from GitHub, both from the same revision:

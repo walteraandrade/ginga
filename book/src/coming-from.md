@@ -70,65 +70,30 @@ assert_eq!(fade.sample(at(-0.04)).value, 0.0); // past the start: held there
 
 A child's place is a number you give, so the order is yours. Each `row` is a child's look, as in [A parent and its children](gpui/variants.md). Backward on the way back:
 
-```rust,ignore
-use ginga_gpui::{LookExt, Spring};
-use gpui::div;
-
-// `n` is the child's place, and `last` the last child's `n`.
-div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, if open { n } else { last - n })
+```rust
+{{#include ../../crates/ginga-gpui/tests/book/coming_from.rs:backward}}
 ```
 
 Or out from the middle:
 
-```rust,ignore
-use ginga_gpui::{LookExt, Spring};
-use gpui::div;
-
-div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n.abs_diff(mid))
+```rust
+{{#include ../../crates/ginga-gpui/tests/book/coming_from.rs:middle}}
 ```
 
 ## From the scroll position
 
 A value from the scroll position is a `Map` of where the scroll is. A scroll that glides is a `Motion` written into the `ScrollHandle` until it settles, and given up when the user scrolls.
 
-```rust,ignore
-use ginga_gpui::Spring;
-use gpui::{InteractiveElement, point, px};
-
-let (offset, max) = (self.scroll.offset(), self.scroll.max_offset());
-let progress = (-offset.y / max.y.max(px(1.))).clamp(0., 1.);
-// `self.header` is a `Map::new(0., 1., 64., 40.)?.clamped()`, built once in `new`.
-let header = self.header.at(progress);
-
-// A scroll that glides to `target`: `self.glide` is an `Option<Motion<f32>>`.
-// It starts from where the scroll is, not where an old glide left it:
-//     self.glide = Some(Motion::at(-self.scroll.offset().y.as_f32()));
-if let Some(glide) = &mut self.glide {
-    let y = glide.toward(target, Spring::SMOOTH, window, cx);
-    self.scroll.set_offset(point(px(0.), px(-y)));
-    if y == target {
-        self.glide = None; // settled, so exactly there: the scroll is the user's again
-    }
-}
-// and on the scroll area, the user's own scroll gives it up:
-.on_scroll(cx.listener(|this, _, _, _| this.glide = None))
+```rust
+{{#include ../../crates/ginga-gpui/tests/book/coming_from.rs:scroll}}
 ```
 
 ## An icon that turns
 
 A `div` cannot rotate, but an `svg` can: give its transformation a motion. The gallery's turn page does this.
 
-```rust,ignore
-use std::f32::consts::TAU;
-use ginga_gpui::Spring;
-use gpui::{Styled, Transformation, px, radians, rgb, svg};
-
-let turned = self.turned.toward(if open { 0.25 } else { 0. }, Spring::SNAPPY, window, cx);
-svg()
-    .path("icons/chevron.svg") // from the app's `AssetSource`
-    .size(px(24.))
-    .text_color(rgb(0xe0e2e6)) // an svg draws only in its own text color
-    .with_transformation(Transformation::rotate(radians(turned * TAU)))
+```rust
+{{#include ../../crates/ginga-gpui/tests/book/coming_from.rs:turn}}
 ```
 
 ## Writing it down

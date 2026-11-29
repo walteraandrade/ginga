@@ -2,41 +2,20 @@
 
 A `Variant` is a name a parent shows, such as `Closed` or `Open`, that its children follow one after another. The view keeps it and hands it by hand to the parent, with `.leads(&menu)`, and to each child, with `.follows(&menu, n)`. Each element picks its own look for the name. When the name changes, child `n` starts one step after child `n - 1`, and the parent goes before them (`Order::ParentFirst`), after them (`Order::ChildrenFirst`) or with the first one (`Order::Together`, the default).
 
-```rust,ignore
-use std::time::Duration;
-use ginga_gpui::{Look, LookExt, Order, Spring, Variant};
-use gpui::{ParentElement, div};
+```rust
+{{#include ../../../crates/ginga-gpui/tests/book/variants.rs:uses}}
 
-// `Menu` is the app's own: `#[derive(Clone, Copy, PartialEq)] enum Menu { Closed, Open }`.
-let ms = Duration::from_millis;
+{{#include ../../../crates/ginga-gpui/tests/book/variants.rs:state}}
 
-// In the view's state:
-let menu = Variant::new(Menu::Closed).stagger(ms(40)).order(Order::ParentFirst);
+{{#include ../../../crates/ginga-gpui/tests/book/variants.rs:render}}
 
-// While rendering:
-let open = self.menu.name() == Menu::Open;
-div()
-    .look("menu", if open { Look::new().height(176.) } else { Look::new().height(32.) }, Spring::SNAPPY)
-    .leads(&self.menu)
-    .children((0..4).map(|n| {
-        let row = if open { Look::new().offset(0., 0.).opacity(1.) } else { Look::new().offset(-12., 0.).opacity(0.) };
-        div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n)
-    }))
-
-// On a click: every view that drew the menu renders again, cached ones too.
-self.menu.set(Menu::Open, cx);
+{{#include ../../../crates/ginga-gpui/tests/book/variants.rs:click}}
 ```
 
 A menu that opens with the panel first and closes with the rows first gives the order with each change, with `set_in_order`; `set` keeps the one the variant was built with:
 
-```rust,ignore
-use ginga_gpui::Order;
-
-let (name, order) = match self.menu.name() {
-    Menu::Closed => (Menu::Open, Order::ParentFirst),
-    Menu::Open => (Menu::Closed, Order::ChildrenFirst),
-};
-self.menu.set_in_order(name, order, cx);
+```rust
+{{#include ../../../crates/ginga-gpui/tests/book/variants.rs:in-order}}
 ```
 
 Only a change of look that comes with a new name follows the schedule: a hover, or a change of the app's own, goes at once. The schedule's delay is added to any a transition has of its own. A parent that goes after its children waits for the ones laid out inside it, cached views of their own included; children drawn beside it do not hold it. Times count from the change of name, so a child drawn a frame late keeps its place. Under reduced motion the schedule is dropped: every element keeps only its fades, as any look does, after only its own transition's delay.

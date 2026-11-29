@@ -92,8 +92,53 @@ fn every_file_the_book_includes_from_is_a_module() {
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
 
+/// The text of each line of `source` that is a doc comment, `///`, `//!` or
+/// in a `/** */` or `/*! */` block, and `None` for a line that is not.
+fn doc_lines(source: &str) -> Vec<Option<&str>> {
+    let mut in_block = false;
+    source
+        .lines()
+        .map(|line| {
+            let mut text = line.trim_start();
+            if !in_block {
+                if let Some(rest) = text
+                    .strip_prefix("/**")
+                    .filter(|rest| !rest.starts_with('*') && !rest.starts_with('/'))
+                {
+                    in_block = true;
+                    text = rest;
+                } else if let Some(rest) = text.strip_prefix("/*!") {
+                    in_block = true;
+                    text = rest;
+                } else {
+                    return text
+                        .strip_prefix("///")
+                        .filter(|rest| !rest.starts_with('/'))
+                        .or_else(|| text.strip_prefix("//!"));
+                }
+            }
+            if let Some((inside, _)) = text.split_once("*/") {
+                in_block = false;
+                text = inside;
+            }
+            let text = text.trim_start();
+            Some(text.strip_prefix('*').unwrap_or(text))
+        })
+        .collect()
+}
+
+/// A fence that opens or closes a code block: three or more backticks or
+/// tildes, its character, its length and its info string.
+fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let line = line.trim_start();
+    let mark = line.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let length = line.chars().take_while(|c| *c == mark).count();
+    let info = &line[length..];
+    (length >= 3 && !(mark == '`' && info.contains('`'))).then_some((mark, length, info))
+}
+
 /// The adapter's doc examples are compiled by `cargo test`, unless one is
-/// marked `ignore`, which rustdoc builds into nothing.
+/// marked `ignore` or `ignore-<target>`, which rustdoc builds into nothing.
 #[test]
 fn no_doc_example_of_the_adapter_is_ignored() {
     fn walk(dir: &std::path::Path, ignored: &mut Vec<String>) {
@@ -103,20 +148,8 @@ fn no_doc_example_of_the_adapter_is_ignored() {
                 walk(&path, ignored);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
                 let source = std::fs::read_to_string(&path).expect("a source file is readable");
-                for (n, line) in source.lines().enumerate() {
-                    let doc = line.trim_start();
-                    let Some(doc) = doc.strip_prefix("///").or_else(|| doc.strip_prefix("//!"))
-                    else {
-                        continue;
-                    };
-                    // rustdoc splits an info string on commas and whitespace.
-                    let ignore = doc.trim_start().strip_prefix("```").is_some_and(|info| {
-                        info.split(|c: char| c == ',' || c.is_whitespace())
-                            .any(|word| word == "ignore")
-                    });
-                    if ignore {
-                        ignored.push(format!("{}:{}", path.display(), n + 1));
-                    }
+                for line in ignored_blocks(&source) {
+                    ignored.push(format!("{}:{line}", path.display()));
                 }
             }
         }
@@ -132,4 +165,51 @@ fn no_doc_example_of_the_adapter_is_ignored() {
          hiding its scaffolding behind `# ` lines",
         ignored.join(", ")
     );
+}
+
+/// The lines, counted from 1, where a doc comment of `source` opens a block
+/// rustdoc skips. A fence inside an open block is its text, not a block.
+fn ignored_blocks(source: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut open: Option<(char, usize)> = None;
+    for (n, doc) in doc_lines(source).into_iter().enumerate() {
+        let Some(doc) = doc else {
+            open = None;
+            continue;
+        };
+        match (open, fence(doc)) {
+            (Some((mark, length)), Some((m, l, info)))
+                if m == mark && l >= length && info.trim().is_empty() =>
+            {
+                open = None;
+            }
+            (None, Some((mark, length, info))) => {
+                open = Some((mark, length));
+                // rustdoc splits an info string on commas and whitespace.
+                if info
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .any(|word| word == "ignore" || word.starts_with("ignore-"))
+                {
+                    found.push(n + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn an_ignored_block_is_found_in_every_kind_of_doc_comment() {
+    let source = "/// ```rust,ignore-linux\n/// ```\n//! ````ignore\n//! ````\n\
+                  /// ~~~rust ignore\n/// ~~~\n/**\n * ```ignore\n * ```\n */\n\
+                  /*! ```ignore\n```\n*/\n";
+    assert_eq!(ignored_blocks(source), [1, 3, 5, 8, 11]);
+}
+
+#[test]
+fn a_fence_shown_inside_a_block_or_outside_a_doc_comment_is_not_a_block() {
+    let source = "/// ````text\n/// ```ignore\n/// ```\n/// ````\n/// ```\n/// ```\n\
+                  // ```ignore\n//// ```ignore\n/*** ```ignore */\nlet s = \"```ignore\";\n";
+    assert!(ignored_blocks(source).is_empty());
 }

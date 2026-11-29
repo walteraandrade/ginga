@@ -186,19 +186,71 @@ fn running_a_look_with_colors_allocates_nothing() {
         .border_color(Color::hex(0x3b_6ef5).with_alpha(0.5));
     let mut button = LookMotion::at(rest);
     let mut checksum = 0.0;
+    let mut settled = 0;
     let before = allocations();
     for frame in 0..10_000u64 {
         let now = Duration::from_micros(frame * 8_333);
-        let look = if (frame / 37).is_multiple_of(2) {
+        // Some changes of course come midway, and the long ones let the look
+        // settle, so its settled frames are counted too.
+        let look = if (frame / 37).is_multiple_of(2) || (frame / 1_000).is_multiple_of(2) {
             rest
         } else {
             hover
         };
         let sample = button.toward(look, Spring::SNAPPY, now);
         checksum += sample.value.background.map_or(0.0, |color| color.blue);
+        settled += usize::from(sample.settled);
     }
     let after = allocations();
     assert!(checksum > 0.0);
+    assert!(
+        settled > 0,
+        "the look must settle, or its settled frames go uncounted"
+    );
+    assert_eq!(after - before, 0);
+}
+
+#[test]
+fn moving_a_color_allocates_nothing() {
+    let transitions: [Transition; 3] = [
+        Spring::SNAPPY.into(),
+        Tween::new(Duration::from_millis(300), Easing::OutExpo).into(),
+        Transition::Instant,
+    ];
+    let colors = [
+        Color::hex(0x1e_2126),
+        Color::hex(0x3b_6ef5).with_alpha(0.5),
+        Color::TRANSPARENT,
+    ];
+    let mut color = Motion::at(colors[0]);
+    let mut checksum = 0.0;
+    let (mut moving, mut settled) = (0, 0);
+    let before = allocations();
+    for frame in 0..10_000u64 {
+        let now = Duration::from_micros(frame * 8_333);
+        // A new color every 37 frames for a while, then one held long
+        // enough to settle.
+        let step = if (frame / 1_000).is_multiple_of(2) {
+            frame / 37
+        } else {
+            frame / 1_000
+        };
+        let target = colors[usize::try_from(step).unwrap() % colors.len()];
+        let transition = transitions[usize::try_from(frame / 700).unwrap() % transitions.len()];
+        let sample = color.toward(target, transition, now);
+        checksum += sample.value.blue;
+        if sample.settled {
+            settled += 1;
+        } else {
+            moving += 1;
+        }
+    }
+    let after = allocations();
+    assert!(checksum > 0.0);
+    assert!(
+        moving > 0 && settled > 0,
+        "{moving} moving, {settled} settled"
+    );
     assert_eq!(after - before, 0);
 }
 

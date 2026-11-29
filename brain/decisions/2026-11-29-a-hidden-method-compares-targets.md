@@ -12,5 +12,5 @@
 
 **What follows from it.**
 
-- A type whose own comparison is cheaper than its channels can override the method too, but it must answer `true` whenever the channels are equal, or `toward` would restart a motion that is already on its way.
+- A type whose own comparison is cheaper than its channels can override the method too, but it must answer `true` exactly when the channels are equal: a `false` for equal channels would restart a motion that is already on its way, and a `true` for channels that differ would leave it on its old target. A cheaper check can only short-cut the `true` case.
 - A `LookMotion` compares looks with `PartialEq` and its values one by one, so it does not go through this method.

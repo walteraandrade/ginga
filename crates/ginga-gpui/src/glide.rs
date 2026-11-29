@@ -22,6 +22,10 @@ pub trait GlideExt: IntoElement + 'static {
     /// there. The motion is kept under `id` for as long as the element is
     /// drawn.
     ///
+    /// The id must be unique among its siblings: two elements with the same
+    /// id under the same parent ids share one motion, with no error. In a
+    /// list, give each its key, such as `("card", item.id)`.
+    ///
     /// ```ignore
     /// // Cards in a wrapping row: one that is added or removed reflows the others.
     /// div().flex().flex_wrap().children(self.cards.iter().map(|card| {

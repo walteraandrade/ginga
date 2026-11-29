@@ -28,6 +28,11 @@ use crate::{
 /// While it leaves it takes no clicks, and so no focus from the pointer,
 /// and a focus inside it is taken away on the frame its way out starts.
 ///
+/// What is there and what is leaving is kept under `id`, which must be
+/// unique among its siblings: two of the same id under the same parent ids
+/// share one state, with no error. In a list, give each its key, such as
+/// `("toast", item.id)`.
+///
 /// ```ignore
 /// let ways = InOut::new(Spring::SNAPPY, Tween::new(ms(150), Easing::In));
 /// present("toast", self.saved.then_some("Saved"), ways, |text| {

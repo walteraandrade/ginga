@@ -32,11 +32,12 @@ mod variants;
 mod view;
 mod ways_in_and_out;
 
-/// A file here that no `mod` reaches is compiled by nothing, though the book's
-/// own crate leaves its snippets out: so each file is declared in its parent,
-/// `main.rs` for this folder and `name.rs` for the folder `name/`.
+/// A file here or in the gallery that no `mod` reaches is compiled by nothing,
+/// though the book's own crate leaves out a block that includes it: so each
+/// file is declared in its parent, `main.rs` for the folder and `name.rs` for
+/// the folder `name/`.
 #[test]
-fn every_file_of_the_books_examples_is_a_module() {
+fn every_file_the_book_includes_from_is_a_module() {
     fn declared(parent: &std::path::Path, name: &str) -> bool {
         let source = std::fs::read_to_string(parent).expect("a parent module is readable");
         source.lines().any(|line| {
@@ -64,9 +65,11 @@ fn every_file_of_the_books_examples_is_a_module() {
             }
         }
     }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/book");
     let mut missing = Vec::new();
-    walk(&root, &root.join("main.rs"), &mut missing);
+    for folder in ["tests/book", "examples/gallery"] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
+        walk(&root, &root.join("main.rs"), &mut missing);
+    }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
 

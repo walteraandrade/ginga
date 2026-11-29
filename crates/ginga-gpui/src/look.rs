@@ -451,7 +451,7 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     ) -> ((LayoutId, LaidOut), Moving) {
         let (look, moving, held) = self.frame(moving, window, cx);
         self.held = held;
-        let laid_out = self.lay_out_children(look, &moving, window, cx);
+        let laid_out = self.lay_out_children(look, moving.gestures.clone(), window, cx);
         (laid_out, moving)
     }
 
@@ -459,7 +459,7 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     fn lay_out_children(
         &mut self,
         look: Look,
-        moving: &Moving,
+        gestures: Rc<Cell<Gestures>>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, LaidOut) {
@@ -469,7 +469,7 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
         let drawn = LaidOut {
             layout,
             element,
-            gestures: moving.gestures.clone(),
+            gestures,
             offset: offset_of(look),
         };
         (layout, drawn)
@@ -701,28 +701,25 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let ((layout, drawn), moving) = match (&self.keep, id) {
+        let (layout, drawn) = match (&self.keep, id) {
             (Keep::Owned(state), _) => {
                 let state = state.clone();
                 let taken = state.0.borrow_mut().take();
                 let (look, moving, held) = self.frame(taken, window, cx);
-                // Back in the state before the children are laid out, so a
-                // child that reads it sees this frame's motion; not borrowed
+                let gestures = moving.gestures.clone();
+                // Back in the state before the children are laid out, and
+                // only then: a child that reads it sees this frame's motion,
+                // and a child that writes it keeps its write. Not borrowed
                 // meanwhile.
-                *state.0.borrow_mut() = Some(moving.clone());
+                *state.0.borrow_mut() = Some(moving);
                 self.held = held;
-                let laid_out = self.lay_out_children(look, &moving, window, cx);
-                (laid_out, Some((state, moving)))
+                self.lay_out_children(look, gestures, window, cx)
             }
-            (Keep::Id(_), Some(id)) => (
-                window.with_element_state(id, |moving, window| self.lay_out(moving, window, cx)),
-                None,
-            ),
+            (Keep::Id(_), Some(id)) => {
+                window.with_element_state(id, |moving, window| self.lay_out(moving, window, cx))
+            }
             (Keep::Id(_), None) => unreachable!("an element with an id is laid out with one"),
         };
-        if let Some((state, moving)) = moving {
-            *state.0.borrow_mut() = Some(moving);
-        }
         (layout, drawn)
     }
 

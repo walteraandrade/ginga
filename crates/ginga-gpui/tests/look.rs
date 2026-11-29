@@ -398,6 +398,39 @@ fn a_child_reads_the_look_while_it_is_laid_out(cx: &mut TestAppContext) {
     );
 }
 
+/// A parent and a child inside it that keep their looks in one state.
+struct Nested {
+    state: LookState,
+}
+
+impl Render for Nested {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .child(
+                div()
+                    .h(px(10.))
+                    .look_with(&self.state, Look::new().width(50.), glide()),
+            )
+            .look_with(&self.state, Look::new().width(100.), glide())
+    }
+}
+
+#[gpui::test]
+fn a_child_that_writes_the_look_while_it_is_laid_out_keeps_its_write(cx: &mut TestAppContext) {
+    let state = LookState::default();
+    cx.open_window(size(px(400.), px(300.)), {
+        let state = state.clone();
+        move |_, _| Nested { state }
+    });
+    cx.run_until_parked();
+    let (motion, _) = cx.update(|cx| state.inspect(cx)).unwrap();
+    assert_eq!(
+        motion.target(),
+        Look::new().width(50.),
+        "the child's look, set after the parent's"
+    );
+}
+
 #[gpui::test]
 fn under_reduced_motion_a_look_keeps_its_fade_and_drops_its_movement(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));

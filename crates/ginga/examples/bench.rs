@@ -289,9 +289,9 @@ fn list_frame() -> Case {
     )
 }
 
-/// Frames in a round of [`list_sync`], whose frame costs a thousand times a
-/// motion's.
-const SYNC_FRAMES: usize = 2_000;
+/// Frames in a round of [`list_sync`], whose frame costs tens of thousands of
+/// times a motion's. Even, so each round ends with the key it started with.
+const SYNC_FRAMES: usize = 200;
 
 /// A list of 1,000 rows given a new key at the front, then the same list
 /// without it, one sync each frame. The frames are far enough apart that the

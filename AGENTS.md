@@ -18,7 +18,7 @@ RUSTDOCFLAGS='-D warnings' cargo doc --no-deps            # a broken doc link fa
 cargo clippy -p ginga-gpui --all-targets -- -D warnings   # only when crates/ginga-gpui changed; the first build takes minutes
 cargo test -p ginga-gpui                                  # the same; GPUI's test platform needs no display
 RUSTDOCFLAGS='-D warnings' cargo doc --no-deps -p ginga-gpui   # the same
-mdbook build book && python3 book/llms.py && python3 book/check-links.py   # only when book/ or a crate's src/ changed
+mdbook build book && python3 book/llms.py && python3 book/check-links.py   # only when book/, a crate's src/ or crates/ginga-gpui/tests/book/ changed
 ```
 
 The book builds with `mdbook 0.4.52`, the one CI uses: `cargo install mdbook --version 0.4.52 --locked`.

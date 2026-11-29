@@ -134,8 +134,7 @@ impl<T: Animatable> Motion<T> {
         transition: impl Into<Transition>,
         now: Duration,
     ) -> Sample<T> {
-        let channels = target.to_channels();
-        if is_finite(&channels) && channels != self.target {
+        if target.to_channels() != self.target {
             self.set_target(target, transition, now);
         }
         self.sample(now)
@@ -149,7 +148,7 @@ impl<T: Animatable> Motion<T> {
     /// A target with a channel that is not finite, such as `f32::NAN`, is
     /// ignored: there is no value that far, so the motion keeps its course.
     pub fn set_target(&mut self, target: T, transition: impl Into<Transition>, now: Duration) {
-        if !is_finite(&target.to_channels()) {
+        if !all_finite(&target.to_channels()) {
             return;
         }
         let transition = transition.into();
@@ -232,9 +231,10 @@ impl<T: Animatable> Motion<T> {
     /// within `min..=max`: a value that would coast past a limit moves with
     /// the coast's spring to that limit instead, keeping its speed, so it
     /// passes the limit a little and comes back. `min` and `max` may be given
-    /// in either order on each channel. A limit that is not finite is no
-    /// limit: a channel of `min` that is not finite leaves no lower limit,
-    /// and one of `max` no upper limit.
+    /// in either order on each channel, and an infinite limit bounds nothing
+    /// on its side. A limit that is not a number is no limit: a channel of
+    /// `min` that is `NaN` leaves no lower limit, and one of `max` no upper
+    /// limit.
     ///
     /// The value moves as one: when any channel would pass a limit, every
     /// channel moves with the spring, to where it would have come to rest.
@@ -250,16 +250,8 @@ impl<T: Animatable> Motion<T> {
             .zip(min.to_channels().as_ref())
             .zip(max.to_channels().as_ref())
         {
-            let one = if one.is_finite() {
-                *one
-            } else {
-                f32::NEG_INFINITY
-            };
-            let other = if other.is_finite() {
-                *other
-            } else {
-                f32::INFINITY
-            };
+            let one = number_or(*one, f32::NEG_INFINITY);
+            let other = number_or(*other, f32::INFINITY);
             let inside = place.clamp(one.min(other), one.max(other));
             past |= inside != *place;
             *place = inside;
@@ -291,7 +283,7 @@ impl<T: Animatable> Motion<T> {
         };
         let nearest = points
             .iter()
-            .filter(|point| is_finite(&point.to_channels()))
+            .filter(|point| all_finite(&point.to_channels()))
             .min_by(|a, b| distance(a).total_cmp(&distance(b)));
         match nearest {
             Some(&point) => self.fling(point, coast.spring, velocity.to_channels(), now),
@@ -549,8 +541,13 @@ impl<T: Animatable> Motion<T> {
     }
 }
 
+/// `value`, or `fallback` when it is not a number.
+fn number_or(value: f32, fallback: f32) -> f32 {
+    if value.is_nan() { fallback } else { value }
+}
+
 /// Every channel is a finite number.
-fn is_finite<C: AsRef<[f32]>>(channels: &C) -> bool {
+fn all_finite<C: AsRef<[f32]>>(channels: &C) -> bool {
     channels.as_ref().iter().all(|channel| channel.is_finite())
 }
 
@@ -930,15 +927,67 @@ ms           value
     }
 
     #[test]
-    fn a_limit_that_is_not_finite_is_no_limit() {
-        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let mut card = Motion::at(0.0);
-            card.coast_within(1_000.0, Coast::QUICK, bad, 200.0, ms(0));
-            assert_eq!(card.target(), 100.0, "a lower limit of {bad}");
-            card.coast_within(1_000.0, Coast::QUICK, 0.0, bad, ms(0));
-            assert_eq!(card.target(), 100.0, "an upper limit of {bad}");
-            card.coast_within(1_000.0, Coast::QUICK, bad, 50.0, ms(0));
-            assert_eq!(card.target(), 50.0, "a lower limit of {bad} below 50");
-        }
+    fn a_limit_that_is_not_a_number_is_no_limit() {
+        let nan = f32::NAN;
+        // Coasting from 0 at 1,000 comes to rest at 100.
+        let mut card = Motion::at(0.0);
+        card.coast_within(1_000.0, Coast::QUICK, nan, 200.0, ms(0));
+        assert_eq!(card.target(), 100.0, "no lower limit, 200 above");
+        card.coast_within(1_000.0, Coast::QUICK, 0.0, nan, ms(0));
+        assert_eq!(card.target(), 100.0, "0 below, no upper limit");
+        card.coast_within(1_000.0, Coast::QUICK, nan, 50.0, ms(0));
+        assert_eq!(card.target(), 50.0, "no lower limit, 50 above");
+        // The side of a limit beside one that is not a number is its place.
+        card.coast_within(1_000.0, Coast::QUICK, 200.0, nan, ms(0));
+        assert_eq!(card.target(), 200.0, "200 below, no upper limit");
+        card.coast_within(1_000.0, Coast::QUICK, nan, -50.0, ms(0));
+        assert_eq!(card.target(), -50.0, "no lower limit, -50 above");
+    }
+
+    #[test]
+    fn infinite_limits_bound_their_side_in_either_order() {
+        let mut card = Motion::at(0.0);
+        card.coast_within(1_000.0, Coast::QUICK, f32::INFINITY, 0.0, ms(0));
+        assert_eq!(card.target(), 100.0, "within 0 and infinity");
+        card.coast_within(1_000.0, Coast::QUICK, 200.0, f32::NEG_INFINITY, ms(0));
+        assert_eq!(card.target(), 100.0, "within minus infinity and 200");
+        card.coast_within(1_000.0, Coast::QUICK, f32::INFINITY, 200.0, ms(0));
+        assert_eq!(card.target(), 200.0, "within 200 and infinity");
+    }
+
+    #[test]
+    fn a_limit_not_a_number_on_one_channel_leaves_the_others_bounded() {
+        let mut card = Motion::at((0.0, 0.0));
+        card.coast_within(
+            (1_000.0, 1_000.0),
+            Coast::QUICK,
+            (f32::NAN, 0.0),
+            (f32::NAN, 50.0),
+            ms(0),
+        );
+        assert_eq!(card.target(), (100.0, 50.0));
+    }
+
+    #[test]
+    fn a_snap_point_with_one_channel_not_finite_is_skipped_whole() {
+        let mut card = Motion::at((0.0, 0.0));
+        card.coast_to_nearest(
+            (1_000.0, 1_000.0),
+            Coast::QUICK,
+            &[(100.0, f32::NAN), (300.0, 300.0)],
+            ms(0),
+        );
+        assert_eq!(card.target(), (300.0, 300.0));
+    }
+
+    #[test]
+    fn after_a_target_not_a_number_the_next_target_is_taken() {
+        let mut motion = Motion::at(0.0);
+        let tween = Tween::new(ms(100), Easing::Linear);
+        motion.toward(f32::NAN, tween, ms(0));
+        assert_eq!(motion.target(), 0.0);
+        motion.toward(10.0, tween, ms(0));
+        assert_eq!(motion.target(), 10.0);
+        assert_eq!(motion.sample(ms(50)).value, 5.0);
     }
 }

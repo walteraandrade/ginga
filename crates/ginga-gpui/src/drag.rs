@@ -176,7 +176,10 @@ impl DragState {
             dragging.drawn = held.at;
             return held.at;
         }
-        let now = dragging.clock.now(cx);
+        // Only a press or a throw moves the element, and each starts the
+        // clock; until then the motion is at rest, the same at any time, and
+        // an idle element's frames read no clock.
+        let now = dragging.clock.peek(cx);
         let sample = dragging.motion.sample(now);
         if !sample.settled {
             window.request_animation_frame();

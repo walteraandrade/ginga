@@ -25,8 +25,8 @@
 //! the case once and times nothing, and `bench --ir none`, which builds the
 //! cases and plays none, and divides the difference by the frames of a round.
 //!
-//! No case allocates while it is timed but the sync of a list, which
-//! allocates whenever what the list holds changes, as `PresenceList` may.
+//! No case allocates while it is timed but the syncs of a list, which
+//! allocate whenever what the list holds changes, as `PresenceList` may.
 //!
 //! The rounds of all the cases are interleaved and each keeps its best: the
 //! machine's other work only ever adds time, and a slow spell of the machine
@@ -328,6 +328,39 @@ fn list_sync() -> Case {
     }
 }
 
+/// A list of 1,000 rows in order, then the same rows reversed, one sync each
+/// frame. No row arrives or leaves; every key moves, and most move back,
+/// which is the costly case of matching keys.
+fn list_sync_reversed() -> Case {
+    let fade = Tween::new(Duration::from_millis(100), Easing::Linear);
+    let in_out = InOut::new(fade, fade);
+    let mut rows: PresenceList<u32, ()> = PresenceList::new();
+    rows.sync((1..=1_000).map(|key| (key, ())), in_out, Duration::ZERO);
+    let mut reversed = false;
+    let mut clock = Duration::ZERO;
+    Case {
+        name: "list of 1,000 rows, sync reversed",
+        frames: None,
+        moving: Some(round_of(
+            SYNC_FRAMES,
+            frames_from(Duration::ZERO, 60),
+            move |now| {
+                black_box(now);
+                clock += Duration::from_millis(200);
+                reversed = !reversed;
+                let rows = black_box(&mut rows);
+                if reversed {
+                    rows.sync((1..=1_000).rev().map(|key| (key, ())), in_out, clock);
+                } else {
+                    rows.sync((1..=1_000).map(|key| (key, ())), in_out, clock);
+                }
+            },
+        )),
+        settled: None,
+        allocates: true,
+    }
+}
+
 /// Three steps of a sequence set on three motions, as an app does when a
 /// sequence starts: the cost is at the start. The frames after it are the
 /// tweens' own, timed above.
@@ -436,6 +469,7 @@ fn cases() -> Vec<Case> {
         look(),
         list_frame(),
         list_sync(),
+        list_sync_reversed(),
         sequence(),
         mapped(),
     ]

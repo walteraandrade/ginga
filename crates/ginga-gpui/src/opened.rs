@@ -41,7 +41,7 @@ pub trait OpenExt: Styled + IntoElement + 'static {
     ///
     /// ```ignore
     /// // `details` is a `ginga_gpui::Presence`: shown, it opens; hidden, it closes.
-    /// let open = self.details.frame(window, cx).map(|shown| (shown.progress(), *shown.content()));
+    /// let open = self.details.frame(window, cx).map(|drawn| (drawn.progress(), *drawn.content()));
     /// div().children(open.map(|(progress, text)| {
     ///     div().p_2().child(text).opened("details", progress)
     /// }))

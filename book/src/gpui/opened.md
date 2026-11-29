@@ -7,8 +7,8 @@ use ginga_gpui::OpenExt;
 use gpui::{ParentElement, Styled, div};
 
 // `self.answer` is a `ginga_gpui::Presence<&'static str>`.
-let answer = self.answer.frame(window, cx).map(|shown| {
-    div().p_2().child(*shown.content()).opened("answer", shown.progress())
+let answer = self.answer.frame(window, cx).map(|drawn| {
+    div().p_2().child(*drawn.content()).opened("answer", drawn.progress())
 });
 div().child(question).children(answer)
 ```

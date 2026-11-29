@@ -1110,6 +1110,20 @@ ms        3       1       2
                 .chain([(len, Phase::Entering)])
                 .collect();
             assert_eq!(drawn, expected);
+
+            // The front walk fails on the first key, which then searches all
+            // the items to find itself at the back. The next search starts
+            // after it, wraps to the front, and each key after finds itself at
+            // once, so the key moved back costs one pass and no more.
+            let moved = cost(len, (1..len).chain([0]));
+            assert_eq!(
+                moved.comparisons,
+                2 * size,
+                "move the front of {len} to the back"
+            );
+            assert_eq!(moved.visits, size, "move the front of {len} to the back");
+            let expected: Vec<_> = (1..len).chain([0]).map(present).collect();
+            assert_eq!(moved.drawn, expected);
         }
     }
 

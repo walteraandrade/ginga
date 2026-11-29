@@ -368,16 +368,15 @@ impl<T: Animatable, const N: usize> Keyframes<T, N> {
             return self.stops[0].stop.value;
         }
         let (from, to) = (&self.stops[to - 1], &self.stops[to]);
-        let (from, to) = ((&from.stop, &from.channels), (&to.stop, &to.channels));
-        let length = to.0.at.saturating_sub(from.0.at).as_secs_f32();
+        let length = to.stop.at.saturating_sub(from.stop.at).as_secs_f32();
         let progress = if length > 0.0 {
-            at.saturating_sub(from.0.at).as_secs_f32() / length
+            at.saturating_sub(from.stop.at).as_secs_f32() / length
         } else {
             1.0
         };
-        let eased = to.0.easing.at(progress.clamp(0.0, 1.0));
-        let mut value = *from.1;
-        for (place, target) in value.as_mut().iter_mut().zip(to.1.as_ref()) {
+        let eased = to.stop.easing.at(progress.clamp(0.0, 1.0));
+        let mut value = from.channels;
+        for (place, target) in value.as_mut().iter_mut().zip(to.channels.as_ref()) {
             *place += (target - *place) * eased;
         }
         T::from_channels(value)

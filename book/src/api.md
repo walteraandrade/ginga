@@ -94,7 +94,10 @@ See [A look on an element](gpui/look.md) and [A parent and its children](gpui/va
 
 - `pub struct Look { pub offset: Option<(f32, f32)>, pub opacity: Option<f32>, pub width: Option<f32>, pub height: Option<f32>, pub radius: Option<f32>, pub background: Option<Color>, pub text_color: Option<Color>, pub border_color: Option<Color> }`: how a thing should look; a value it does not name is left alone.
   - `pub const fn new() -> Self`
-  - `pub const fn offset(self, x: f32, y: f32) -> Self`, `opacity(self, opacity: f32)`, `width(self, width: f32)`, `height(self, height: f32)`, `size(self, width: f32, height: f32)`, `radius(self, radius: f32)`, `background(self, color: Color)`, `text_color(self, color: Color)`, `border_color(self, color: Color)`, each `-> Self`
+  - `pub const fn offset(self, x: f32, y: f32) -> Self`, `pub const fn opacity(self, opacity: f32) -> Self`
+  - `pub const fn width(self, width: f32) -> Self`, `pub const fn height(self, height: f32) -> Self`, `pub const fn size(self, width: f32, height: f32) -> Self`
+  - `pub const fn radius(self, radius: f32) -> Self`
+  - `pub const fn background(self, color: Color) -> Self`, `pub const fn text_color(self, color: Color) -> Self`, `pub const fn border_color(self, color: Color) -> Self`
   - `pub const fn or(self, under: Look) -> Self`: this look laid over `under`.
   - `pub fn mix(self, to: Look, part: f32) -> Look`
 - `pub struct LookMotion`: a look on its way to another, one motion per value.
@@ -108,7 +111,9 @@ See [A look on an element](gpui/look.md) and [A parent and its children](gpui/va
 - `pub struct Transitions`: a transition for each value of a look, over defaults. `From<Transition>`, `From<Spring>`, `From<Tween>`.
   - `pub const fn new() -> Self`
   - `pub fn all(self, transition: impl Into<Transition>) -> Self`
-  - `pub fn offset(self, transition: impl Into<Transition>) -> Self`, and the same for `opacity`, `width`, `height`, `radius`, `background`, `text_color`, `border_color`
+  - `pub fn offset(self, transition: impl Into<Transition>) -> Self`, `pub fn opacity(self, transition: impl Into<Transition>) -> Self`
+  - `pub fn width(self, transition: impl Into<Transition>) -> Self`, `pub fn height(self, transition: impl Into<Transition>) -> Self`, `pub fn radius(self, transition: impl Into<Transition>) -> Self`
+  - `pub fn background(self, transition: impl Into<Transition>) -> Self`, `pub fn text_color(self, transition: impl Into<Transition>) -> Self`, `pub fn border_color(self, transition: impl Into<Transition>) -> Self`
   - `pub fn or(self, defaults: Transitions) -> Self`
   - `pub fn delay(self, delay: Duration) -> Self`
   - `pub fn without_motion(self) -> Self`

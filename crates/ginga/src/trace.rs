@@ -253,7 +253,7 @@ mod tests {
         ])
         .unwrap()
         .forever();
-        let from = Duration::MAX - ms(100);
+        let from = Duration::MAX.saturating_sub(ms(100));
         let trace = Trace::of(&forever, from, ms(16));
         let times: Vec<Duration> = trace.rows().iter().map(|row| row.at).collect();
         let expected: Vec<Duration> = (0..=6).map(|step| from + ms(16 * step)).collect();

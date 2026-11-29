@@ -534,8 +534,9 @@ impl<T: Animatable> Motion<T> {
         }
     }
 
-    /// The motion is on its target at `now`, and stays there.
-    fn has_settled(&self, now: Duration) -> bool {
+    /// The motion is on its target at `now`, and stays there: what
+    /// [`sample`](Self::sample) says in `settled`, without working out the value.
+    pub(crate) fn has_settled(&self, now: Duration) -> bool {
         match self.drive {
             Drive::Rest { .. } => true,
             Drive::Spring { settle, .. }

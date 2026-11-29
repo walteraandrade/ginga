@@ -526,12 +526,17 @@ impl<T: Animatable> Motion<T> {
         }
     }
 
+    /// The motion on its target, still.
+    fn resting(&self) -> State<T::Channels> {
+        State {
+            value: self.target,
+            velocity: T::Channels::default(),
+        }
+    }
+
     fn state(&self, now: Duration, read: Read) -> State<T::Channels> {
         if self.has_settled(now) {
-            State {
-                value: self.target,
-                velocity: T::Channels::default(),
-            }
+            self.resting()
         } else {
             self.moving(now, read)
         }
@@ -541,10 +546,7 @@ impl<T: Animatable> Motion<T> {
     fn moving(&self, now: Duration, read: Read) -> State<T::Channels> {
         match self.drive {
             // At rest it has settled, so it does not come here.
-            Drive::Rest { .. } => State {
-                value: self.target,
-                velocity: T::Channels::default(),
-            },
+            Drive::Rest { .. } => self.resting(),
             Drive::Spring { start, offset, .. } if now < start => {
                 // Waiting out its delay, the value holds still.
                 let mut value = self.target;

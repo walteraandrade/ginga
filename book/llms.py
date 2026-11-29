@@ -179,18 +179,18 @@ def api_differences():
     text = (SRC / API_PAGE).read_text()
     sections = re.split(r"^## `(\w+)`\s*$", text, flags=re.M)
     on_page = dict(zip(sections[1::2], sections[2::2]))
-    differ = []
+    differences = []
     for crate in CRATE_ROOTS:
         if crate not in on_page:
-            differ.append(f"{API_PAGE} has no `## `{crate}`` section")
+            differences.append(f"{API_PAGE} has no `## `{crate}`` section")
             continue
         page = declared(re.findall(r"^- `(pub [^`]+)`", on_page[crate], re.M))
         source = root_items(crate)
         twice = sorted({name for name in page if page.count(name) > 1})
         missing, extra = sorted(set(source) - set(page)), sorted(set(page) - set(source))
         if missing or extra or twice:
-            differ.append(f"`{crate}`: missing {missing}, extra {extra}, listed twice {twice}")
-    return differ
+            differences.append(f"`{crate}`: missing {missing}, extra {extra}, listed twice {twice}")
+    return differences
 
 
 def pages():
@@ -235,9 +235,9 @@ def about():
     major, minor, _ = workspace["package"]["version"].split(".")
     gpui, platform = pin()
     version = f"{major}.{minor}"
-    api = next(title for _, title, page in pages() if page == API_PAGE)
+    api_title = next(title for _, title, page in pages() if page == API_PAGE)
     notes = [
-        f"Start with [{api}]({SITE}{API_PAGE}): every public item of both crates with its signature. Each item's doc comment is on docs.rs: [ginga]({DOCS_RS['ginga']}) and [ginga-gpui]({DOCS_RS['ginga_gpui']}).",
+        f"Start with [{api_title}]({SITE}{API_PAGE}): every public item of both crates with its signature. Each item's doc comment is on docs.rs: [ginga]({DOCS_RS['ginga']}) and [ginga-gpui]({DOCS_RS['ginga_gpui']}).",
         f'Add the engine with `ginga = "{version}"`.',
         f'A GPUI app\'s `[dependencies]`: `ginga-gpui = "{version}"`, `gpui = {{ package = "{gpui["package"]}", version = "{gpui["version"]}" }}` (the code says `gpui::`; the crate named `gpui` is another), and, to open a window with `gpui_platform::application()`, `gpui_platform = {{ package = "{platform["package"]}", version = "{platform["version"]}", features = {json.dumps(platform["features"])} }}`. The adapter pins this GPUI: an app must use the same one, or the compiler says "expected `Pixels`, found `Pixels`".',
         f'GPUI {gpui["version"].lstrip("=")} starts its reduced-motion flag off and never reads the desktop\'s setting: the app turns it on with `cx.set_reduce_motion(true)`, and the adapter follows it.',
@@ -295,9 +295,9 @@ def main():
     if named != set(ABOUT_PAGE):
         sys.exit(f"ABOUT_PAGE and SUMMARY.md differ: missing {sorted(named - set(ABOUT_PAGE))}, extra {sorted(set(ABOUT_PAGE) - named)}")
 
-    differ = api_differences()
-    if differ:
-        sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differ))
+    differences = api_differences()
+    if differences:
+        sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differences))
 
     pitch, notes = about()
     index = [f"# ginga\n\n> {pitch}\n"] + [f"- {note}" for note in notes]

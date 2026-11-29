@@ -70,10 +70,11 @@ enum Drive<C> {
     },
     Tween {
         from: C,
-        /// The tween's curve and length: its delay is in `start` already.
+        /// The tween's curve: its delay is in `start` already.
         easing: Easing,
-        length: Duration,
         start: Duration,
+        /// When it ends, `start` and its length.
+        settle: Duration,
     },
     Coast {
         /// The coast's rate: its spring is only for a let-go that springs.
@@ -368,8 +369,9 @@ impl<T: Animatable> Motion<T> {
     pub fn settles_at(&self) -> Option<Duration> {
         match self.drive {
             Drive::Rest { ended } => ended,
-            Drive::Spring { settle, .. } | Drive::Coast { settle, .. } => Some(settle),
-            Drive::Tween { length, start, .. } => Some(start.saturating_add(length)),
+            Drive::Spring { settle, .. }
+            | Drive::Coast { settle, .. }
+            | Drive::Tween { settle, .. } => Some(settle),
         }
     }
 
@@ -414,8 +416,8 @@ impl<T: Animatable> Motion<T> {
         Drive::Tween {
             from: state.value,
             easing: tween.easing,
-            length: tween.duration,
             start: now,
+            settle: now.saturating_add(tween.duration),
         }
     }
 
@@ -518,8 +520,9 @@ impl<T: Animatable> Motion<T> {
     fn has_settled(&self, now: Duration) -> bool {
         match self.drive {
             Drive::Rest { .. } => true,
-            Drive::Spring { settle, .. } | Drive::Coast { settle, .. } => now >= settle,
-            Drive::Tween { length, start, .. } => now >= start.saturating_add(length),
+            Drive::Spring { settle, .. }
+            | Drive::Coast { settle, .. }
+            | Drive::Tween { settle, .. } => now >= settle,
         }
     }
 
@@ -573,9 +576,18 @@ impl<T: Animatable> Motion<T> {
             Drive::Tween {
                 from,
                 easing,
-                length,
                 start,
-            } => self.tweening(easing, length, now.saturating_sub(start), from, read),
+                settle,
+            } => {
+                #[expect(
+                    clippy::unchecked_time_subtraction,
+                    reason = "neither takes away more than there is: `settle` was made by \
+                              adding to `start`, and the arm above took `now < start`; a \
+                              saturating one costs a moving tween 14 instructions"
+                )]
+                let (length, elapsed) = (settle - start, now - start);
+                self.tweening(easing, length, elapsed, from, read)
+            }
         }
     }
 }

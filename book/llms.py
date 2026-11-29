@@ -156,10 +156,10 @@ def declared(items):
     for item in items:
         use = re.match(r"^pub\s+use\s+([^;]+);", item, re.S)
         if use:
-            names += [name if len(path) == 1 or path[0] in ("crate", "self", "super") or path[0] not in CRATE_ROOTS
-                      else f"{path[0]}::{name}" for path, name in use_leaves(use.group(1))]
-        elif DECLARATION.match(item):
-            names.append(DECLARATION.match(item).group(1))
+            names += [f"{path[0]}::{name}" if len(path) > 1 and path[0] in CRATE_ROOTS else name
+                      for path, name in use_leaves(use.group(1))]
+        elif declaration := DECLARATION.match(item):
+            names.append(declaration.group(1))
     return names
 
 

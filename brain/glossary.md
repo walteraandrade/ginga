@@ -185,3 +185,7 @@ Types are in `code`. Unless it says otherwise, a type is in the engine, `ginga`;
 ## Docs
 
 **Book.** The docs site: the pages in `book/`, built with mdBook and published by `.github/workflows/book.yml` at https://walteraandrade.github.io/ginga/. It shows the whole API, page by page, and its engine examples run as tests. *Not the README*, which says what ginga is in one screen and links to the book ([the decision](decisions/2026-11-28-a-book-for-the-docs.md)).
+
+**Root item.** An item at the root of a crate, `ginga::Motion` or `ginga_gpui::LookExt`: what `lib.rs` declares `pub` or re-exports with `pub use`. *Not a call*: a type's methods hang under it.
+
+**The API at a glance** (`book/src/api.md`). The book's page with one line per root item of both crates and its signature, and the calls of each under it. `book/llms.py` fails when a root item is missing from it or it names one that is gone; `llms.txt` links it first, with docs.rs.

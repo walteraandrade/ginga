@@ -89,7 +89,7 @@ div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n.abs_diff(mid))
 A value from the scroll position is a `Map` of where the scroll is. A scroll that glides is a `Motion` written into the `ScrollHandle` until it settles, and given up when the user scrolls.
 
 ```rust,ignore
-use ginga_gpui::{Map, Motion, Spring};
+use ginga_gpui::Spring;
 use gpui::{InteractiveElement, point, px};
 
 let (offset, max) = (self.scroll.offset(), self.scroll.max_offset());

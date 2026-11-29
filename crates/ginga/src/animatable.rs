@@ -69,6 +69,18 @@ pub trait Animatable: Copy {
 
     /// Builds the value back from its channels.
     fn from_channels(channels: Self::Channels) -> Self;
+
+    /// Whether `self`, given as a target, is the target `goal` already is,
+    /// with `goal_channels` its channels: a motion changes course only when
+    /// it is not. Two values with the same channels are the same target.
+    ///
+    /// Not part of the API: a type whose own comparison is cheaper than its
+    /// channels, as a [`Color`](crate::Color)'s is, answers with it first.
+    #[doc(hidden)]
+    #[must_use]
+    fn is_same_target(self, _goal: Self, goal_channels: &Self::Channels) -> bool {
+        self.to_channels() == *goal_channels
+    }
 }
 
 impl Animatable for f32 {

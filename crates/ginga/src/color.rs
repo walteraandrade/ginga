@@ -123,6 +123,13 @@ impl Animatable for Color {
         ]
     }
 
+    /// Equal fields are the same target without the three `powf` of
+    /// [`to_channels`](Self::to_channels); fields that differ can still give
+    /// the same channels, as two colors with no alpha do.
+    fn is_same_target(self, goal: Self, goal_channels: &[f32; 4]) -> bool {
+        self == goal || self.to_channels() == *goal_channels
+    }
+
     fn from_channels([red, green, blue, alpha]: [f32; 4]) -> Self {
         // A spring can carry a channel past its ends on the way. The colors
         // are divided by the alpha as it is, so they keep their hue when the
@@ -140,13 +147,31 @@ mod tests {
     use core::time::Duration;
 
     use super::*;
-    use crate::{Easing, Motion, Tween};
+    use crate::{Easing, Motion, Transition, Tween};
 
     fn halfway(from: Color, to: Color) -> Color {
         let ms = Duration::from_millis;
         let mut motion = Motion::at(from);
         motion.set_target(to, Tween::new(ms(100), Easing::Linear), ms(0));
         motion.sample(ms(50)).value
+    }
+
+    #[test]
+    fn colors_with_the_same_channels_are_the_same_target() {
+        let ms = Duration::from_millis;
+        let gone = Color::new(0.3, 0.2, 0.1, 0.0);
+        let also_gone = Color::new(0.9, 0.9, 0.9, 0.0);
+        let mut motion = Motion::at(Color::new(1.0, 1.0, 1.0, 1.0));
+        motion.toward(gone, Tween::new(ms(100), Easing::Linear), ms(0));
+        let kept = motion;
+        let midway = motion.toward(also_gone, Transition::Instant, ms(40));
+        assert_eq!(midway, kept.sample(ms(40)));
+        assert!(!midway.settled);
+        assert_eq!(motion.target(), gone);
+        assert_eq!(
+            motion.toward(also_gone, Transition::Instant, ms(100)).value,
+            gone
+        );
     }
 
     fn close(left: Color, right: Color) -> bool {

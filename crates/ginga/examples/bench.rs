@@ -260,12 +260,15 @@ fn list_frame() -> Case {
         Spring::SNAPPY,
         Duration::ZERO,
     );
-    // Each row travels 40 with the spring, as this motion does.
-    let mut travel = Motion::at(0.0_f32);
-    travel.set_target(40.0, Spring::SNAPPY, Duration::ZERO);
+    // The first frame on which no row is moving: a row's place settles at its
+    // own precision, not at an `f32` motion's.
+    let settle = (0..)
+        .map(|n| FRAME * n)
+        .find(|&at| rows.sample(at).all(|row| !row.moving()))
+        .expect("the rows settle");
     case(
         "list of 100 placed rows, frame",
-        travel.settles_at(),
+        Some(settle),
         move |now| {
             for row in black_box(&mut rows).frame(now) {
                 black_box(row);

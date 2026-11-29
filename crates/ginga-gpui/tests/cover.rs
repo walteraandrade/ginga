@@ -304,3 +304,17 @@ fn hidden_at_once_and_shown_again_with_its_button_the_focus_stays(cx: &mut TestA
         "the button is drawn again, inside"
     );
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_cover_left_unused_must_warn() {
+    let mut presence = ginga_gpui::ginga::Presence::default();
+    presence.show("panel", fade(), Duration::ZERO);
+    let shown = presence.sample(Duration::ZERO).expect("shown once shown");
+    assert_eq!(shown.content, &"panel", "a shown content to cover");
+    #[expect(unused_must_use, reason = "a `Covered` that is dropped must warn")]
+    shown.cover(div().id("panel"));
+}

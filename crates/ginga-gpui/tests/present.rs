@@ -754,3 +754,13 @@ fn a_lost_focus_is_not_restored_to_an_empty_present(cx: &mut TestAppContext) {
         "nothing around the field takes a focus, so none is restored"
     );
 }
+
+// The guard is the `#[expect]`: if the type loses its `#[must_use]`, the
+// expectation is unfulfilled, and `deny` makes that an error under `cargo test`
+// as under clippy.
+#[test]
+#[deny(unfulfilled_lint_expectations)]
+fn a_present_left_unused_must_warn() {
+    #[expect(unused_must_use, reason = "a `Present` that is dropped must warn")]
+    present("toast", Some("hi"), InOut::INSTANT, |_| div());
+}

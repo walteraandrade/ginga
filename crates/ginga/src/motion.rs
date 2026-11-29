@@ -597,13 +597,10 @@ impl<T: Animatable> Motion<T> {
                 start,
                 settle,
             } => {
-                #[expect(
-                    clippy::unchecked_time_subtraction,
-                    reason = "neither takes away more than there is: `settle` was made by \
-                              adding to `start`, and the arm above took `now < start`; a \
-                              saturating one costs a moving tween 14 instructions"
-                )]
-                let (length, elapsed) = (settle - start, now - start);
+                // Neither takes away more than there is: `settle` was made by adding to
+                // `start`, and the arm above took `now < start`. `abs_diff` says so
+                // without a saturating branch, which cost a moving tween 14 instructions.
+                let (length, elapsed) = (settle.abs_diff(start), now.abs_diff(start));
                 self.tweening(easing, length, elapsed, from, read)
             }
         }

@@ -309,9 +309,11 @@ impl<K: PartialEq, T> PresenceList<K, T> {
     /// allocates nothing.
     ///
     /// Keys are compared a number of times linear in the length while the
-    /// order is kept, with keys added or taken anywhere; a reorder that moves
-    /// keys back, or keys missing from `items` (those still leaving too, on
-    /// each sync until they are gone), can cost comparisons quadratic in it.
+    /// order is kept, with keys added anywhere, a few taken, or the end cut
+    /// off. Many keys missing from `items` before its end, such as the first
+    /// half or every other key, can cost comparisons quadratic in it, and so
+    /// can a reorder that moves keys back. Keys still on their way out count
+    /// as missing on each sync until they are gone.
     pub fn sync(&mut self, items: impl IntoIterator<Item = (K, T)>, in_out: InOut, now: Duration) {
         self.sweep(now);
         let mut items = items.into_iter();
@@ -390,9 +392,12 @@ impl<K: PartialEq, T> PresenceList<K, T> {
 /// Matches each entry of `old` with the item of `incoming` that has its key.
 /// Gives, for each entry, whether it stays, and for each item, where its
 /// entry is in `old`, if it has one. Each search starts just after the last
-/// match and wraps around, so a list that keeps its order, with keys added or
-/// taken anywhere, costs comparisons linear in its length; a reorder can cost
-/// more.
+/// match and wraps around, and none starts once every item is claimed, so a
+/// list that keeps its order, with keys added anywhere, a few taken, or the
+/// end cut off, costs comparisons linear in its length. Each entry missing
+/// from `incoming` before every item is claimed searches all of it in vain,
+/// so many of them cost comparisons quadratic in the length, as does a
+/// reorder that moves keys back.
 fn match_keys<K: PartialEq, T>(
     old: &[Entry<K, T>],
     incoming: &[(K, T)],

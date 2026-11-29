@@ -333,6 +333,7 @@ pub struct SettledOnce {
 impl SettledOnce {
     /// `true` once, on the first check at or after `settles_at`; `false`
     /// before it, after it was reported, and when there is no end.
+    #[must_use = "the end is reported only once; a dropped `true` is lost"]
     pub fn check(&mut self, settles_at: Option<Duration>, now: Duration) -> bool {
         match settles_at {
             Some(end) if now >= end && self.reported != Some(end) => {
@@ -520,6 +521,17 @@ button  1300 ms to 1400 ms
         assert!(!gone.check(toast.settles_at(), ms(56)));
         toast.jump_to(1.0);
         assert!(!gone.check(toast.settles_at(), ms(72)), "placed: no end");
+    }
+
+    #[test]
+    fn an_end_dropped_unread_is_not_reported_again() {
+        let mut toast = Motion::at(1.0);
+        let mut gone = SettledOnce::default();
+        toast.set_target(0.0, linear(100), ms(0));
+        // `#[must_use]` warns here; without the warning, the expectation fails clippy.
+        #[expect(unused_must_use, reason = "a dropped end must warn")]
+        gone.check(toast.settles_at(), ms(100));
+        assert!(!gone.check(toast.settles_at(), ms(116)), "lost for good");
     }
 
     #[test]

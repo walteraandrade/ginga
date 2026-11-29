@@ -1104,4 +1104,56 @@ ms           value
         assert_eq!(motion.target(), 10.0);
         assert_eq!(motion.sample(ms(50)).value, 5.0);
     }
+
+    /// Every value and speed of `motion` from `from`, a frame of 16 ms
+    /// apart, to the bit: the place as drawn, then as read with its speed.
+    fn bits(motion: &Motion<(f32, f32, f32, f32)>, from: u64, frames: u64) -> Vec<u32> {
+        let mut bits = Vec::new();
+        for frame in 0..frames {
+            let now = ms(from + frame * 16);
+            let (a, b, c, d) = motion.sample(now).value;
+            bits.extend([a, b, c, d].map(f32::to_bits));
+            bits.extend(motion.velocity(now).map(f32::to_bits));
+        }
+        bits
+    }
+
+    /// FNV-1a over the bits, so a test can pin many values in one number.
+    fn fingerprint(bits: &[u32]) -> u64 {
+        bits.iter().fold(0xcbf2_9ce4_8422_2325, |hash, word| {
+            (hash ^ u64::from(*word)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    #[test]
+    fn every_kind_of_spring_gives_the_same_values_to_the_bit() {
+        // Taken before the spring kept its shape from the change of course:
+        // that change must not move a single bit.
+        let springs = [
+            ("critical", Spring::SNAPPY, 0x7ca1_9821_7ef3_6ce8),
+            ("bouncy", Spring::BOUNCY, 0x61e2_8166_1b2b_afef),
+            (
+                "over-damped",
+                Spring::SMOOTH.bounce(-0.5).unwrap(),
+                0x34b5_bbe4_c4da_97ba,
+            ),
+        ];
+        for (name, spring, want) in springs {
+            let mut motion = Motion::at((0.0, 0.0, 0.0, 1.0));
+            motion.set_target((300.0, 80.0, 12.0, 0.0), spring, ms(0));
+            // Change course mid-way, so each channel is released with a speed.
+            motion.set_target((-40.0, 200.0, 12.0, 0.5), spring, ms(96));
+            let got = fingerprint(&bits(&motion, 96, 80));
+            assert_eq!(got, want, "{name}: {got:#x}");
+        }
+    }
+
+    #[test]
+    fn a_coast_gives_the_same_values_to_the_bit() {
+        // Taken before a coast took its decay once a frame for all channels.
+        let mut motion = Motion::at((0.0, 0.0, 0.0, 0.0));
+        motion.coast((3000.0, -2000.0, 1000.0, 0.5), Coast::SLOW, ms(0));
+        let got = fingerprint(&bits(&motion, 0, 120));
+        assert_eq!(got, 0x1897_95fd_4eae_02cf, "{got:#x}");
+    }
 }

@@ -352,7 +352,13 @@ impl<K: PartialEq, T> PresenceList<K, T> {
                 continue;
             };
             old.release(index, &mut self.entries, in_out, now);
+            debug_assert!(
+                old.entries[index].is_some(),
+                "match_keys gives each old entry to one item at most, and only here is it taken"
+            );
             let Some(mut entry) = old.entries[index].take() else {
+                // Not reached, as asserted above; in a release build the item
+                // is dropped rather than the list panicking.
                 continue;
             };
             entry.content = content;

@@ -255,7 +255,7 @@ impl<K, T> PresenceList<K, T> {
                     position.toward(Place(at - entry.shift), transition, now);
                 }
                 // At rest, the shift folds into the place, so it never grows.
-                if entry.shift != 0.0 && position.sample(now).settled {
+                if entry.shift != 0.0 && position.has_settled(now) {
                     *position = Motion::at(Place(position.target().0 + entry.shift));
                     entry.shift = 0.0;
                 }
@@ -284,7 +284,7 @@ impl<K, T> PresenceList<K, T> {
                 .expected()
                 .filter(|_| in_order)
                 .map(|place| place - moved);
-            if !entry.wanted && entry.amount.sample(now).settled {
+            if !entry.wanted && entry.amount.has_settled(now) {
                 swept_from = swept_from.or(place);
                 return false;
             }
@@ -297,7 +297,7 @@ impl<K, T> PresenceList<K, T> {
                 && entry
                     .position
                     .as_ref()
-                    .is_some_and(|position| position.sample(now).settled);
+                    .is_some_and(|position| position.has_settled(now));
             if at_rest {
                 entry.swept -= moved;
             }
@@ -1045,6 +1045,31 @@ ms        3       1       2
                 "{what}: an amount and a position each"
             );
         }
+    }
+
+    #[test]
+    fn a_frame_reads_a_leaving_row_once() {
+        let mut rows = PresenceList::new();
+        list(&[1, 2, 3, 4], 0, &mut rows);
+        lay_out(&mut rows, glide(), 0);
+        list(&[2, 3, 4], 1_000, &mut rows);
+        crate::motion::samples();
+        drop(rows.frame(ms(1_050)));
+        assert_eq!(crate::motion::samples(), 0, "the sweep reads nothing");
+        let framed: Vec<_> = rows
+            .frame(ms(1_050))
+            .map(|row| (*row.key, row.phase, row.progress))
+            .collect();
+        assert_eq!(
+            framed,
+            [
+                (1, Phase::Exiting, 0.5),
+                (2, Phase::Present, 1.0),
+                (3, Phase::Present, 1.0),
+                (4, Phase::Present, 1.0),
+            ]
+        );
+        assert_eq!(crate::motion::samples(), 8, "an amount and a position each");
     }
 
     std::thread_local! {

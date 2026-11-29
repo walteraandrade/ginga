@@ -260,4 +260,17 @@ mod tests {
         assert_eq!(times, expected);
         assert!(trace.rows().iter().all(|row| !row.settled));
     }
+
+    #[test]
+    fn a_trace_from_the_end_of_time_has_one_row() {
+        let forever = crate::Keyframes::new([
+            crate::Stop::new(Duration::ZERO, 0.0, Easing::Linear),
+            crate::Stop::new(ms(1_000), 1.0, Easing::Linear),
+        ])
+        .unwrap()
+        .forever();
+        let trace = Trace::of(&forever, Duration::MAX, ms(16));
+        let times: Vec<Duration> = trace.rows().iter().map(|row| row.at).collect();
+        assert_eq!(times, [Duration::MAX]);
+    }
 }

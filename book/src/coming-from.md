@@ -81,6 +81,9 @@ div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, if open { n } el
 Or out from the middle:
 
 ```rust,ignore
+use ginga_gpui::{LookExt, Spring};
+use gpui::div;
+
 div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n.abs_diff(mid))
 ```
 

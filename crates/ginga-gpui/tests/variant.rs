@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use ginga_gpui::{Easing, Look, LookExt, LookState, OpenExt, Order, Tween, Variant};
+use ginga_gpui::{Easing, Look, LookExt, LookState, OpenExt, Order, Transition, Tween, Variant};
 use gpui::{
     AnyView, AppContext, Bounds, Context, Entity, IntoElement, ParentElement, Pixels, Render,
     StyleRefinement, Styled, TestAppContext, Window, WindowHandle, canvas, div, px, size,
@@ -106,6 +106,8 @@ struct Panel {
     extra: f32,
     /// How far open a box around the panel is, when there is one.
     opened: Option<f32>,
+    /// The panel changes at once, with no motion.
+    instant: bool,
 }
 
 impl Render for Panel {
@@ -121,7 +123,15 @@ impl Render for Panel {
         // The rows are laid out inside the panel, so a panel that goes after
         // them hears when they end before it changes course.
         let panel = measured(0, &self.widths)
-            .look("panel", width(self.menu.name(), self.extra), glide())
+            .look(
+                "panel",
+                width(self.menu.name(), self.extra),
+                if self.instant {
+                    Transition::Instant
+                } else {
+                    glide().into()
+                },
+            )
             .leads(&self.menu)
             .child(children);
         match self.opened {
@@ -157,6 +167,7 @@ fn open(cx: &mut TestAppContext, order: Order, drawn: Drawn) -> Opened {
             widths,
             extra: 0.,
             opened: None,
+            instant: false,
         }
     });
     cx.run_until_parked();
@@ -295,6 +306,26 @@ fn a_panel_held_in_a_closed_box_asks_for_no_frame(cx: &mut TestAppContext) {
  150   100   100   100   100
 "
     );
+    assert_eq!(menu.after(16, cx), 0, "settled: no more frames");
+}
+
+#[gpui::test]
+fn a_panel_held_in_a_closed_box_that_changes_at_once_is_drawn_changed(cx: &mut TestAppContext) {
+    let menu = open(cx, Order::ChildrenFirst, Drawn::Inside);
+    menu.window
+        .update(cx, |panel, _, _| panel.instant = true)
+        .unwrap();
+    menu.open_box(0., cx);
+    menu.set(Menu::Open, cx);
+    for _ in 0..10 {
+        menu.after(50, cx);
+    }
+    // The frame that opens the box lays the panel out at its old look and
+    // changes its course in prepaint, where it is settled at once: one more
+    // frame draws it there.
+    menu.open_box(1., cx);
+    assert_eq!(menu.after(16, cx), 1, "a frame to draw the new look");
+    assert_eq!(f32::from(menu.widths.borrow()[0]), 100., "drawn open");
     assert_eq!(menu.after(16, cx), 0, "settled: no more frames");
 }
 

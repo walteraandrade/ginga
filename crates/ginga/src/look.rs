@@ -301,7 +301,8 @@ macro_rules! values {
             $($field: Motion<$repr>,)*
             /// When the last value the target names is settled, worked out
             /// when the target is set: from then on, a sample reads no motion.
-            /// Whatever changes a value's motion sets it again.
+            /// Whatever changes a value's motion sets it again, and `sample`
+            /// checks it against the motions in a debug build.
             settles: Option<Duration>,
         }
 
@@ -560,11 +561,17 @@ macro_rules! values {
                     now,
                 );)*
                 self.target = look;
+                self.settles = self.last_settle();
+            }
+
+            /// When the last value the target names is settled, read from each
+            /// value's motion: what `settles` keeps, worked out again.
+            fn last_settle(&self) -> Option<Duration> {
                 let mut settles = None;
-                $(if look.$field.is_some() {
+                $(if self.target.$field.is_some() {
                     settles = settles.max(self.$field.settles_at());
                 })*
-                self.settles = settles;
+                settles
             }
 
             /// When the last value the target names is settled on it, or
@@ -592,6 +599,11 @@ macro_rules! values {
             /// changes the motion.
             #[must_use]
             pub fn sample(&self, now: Duration) -> Sample<Look> {
+                debug_assert_eq!(
+                    self.settles,
+                    self.last_settle(),
+                    "whatever changes a value's motion sets `settles` again"
+                );
                 let target = self.target;
                 // Past the end every value is settled, on its motion's own
                 // target. `None` sorts below every time, as `max` wants: no

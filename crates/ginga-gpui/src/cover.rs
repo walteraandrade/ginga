@@ -31,9 +31,9 @@ pub trait CoverExt {
     /// then: take the focus away where you hide it.
     ///
     /// ```ignore
-    /// if let Some(shown) = self.panel.frame(window, cx) {
-    ///     let panel = div().child(*shown.content()).opacity(shown.progress());
-    ///     page = page.child(shown.cover(panel));
+    /// if let Some(drawn) = self.panel.frame(window, cx) {
+    ///     let panel = div().child(*drawn.content()).opacity(drawn.progress());
+    ///     page = page.child(drawn.cover(panel));
     /// }
     /// ```
     fn cover<E: Coverable>(&self, element: E) -> Covered<E>;

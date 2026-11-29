@@ -370,9 +370,9 @@ impl<T: Animate> Motion<T> {
 /// self.toast.hide(exit, cx);
 ///
 /// // While rendering:
-/// if let Some(shown) = self.toast.frame(window, cx) {
-///     let leaving = shown.phase() == Phase::Exiting;
-///     draw(shown.content()).opacity(shown.progress())
+/// if let Some(drawn) = self.toast.frame(window, cx) {
+///     let leaving = drawn.phase() == Phase::Exiting;
+///     draw(drawn.content()).opacity(drawn.progress())
 /// }
 /// ```
 ///

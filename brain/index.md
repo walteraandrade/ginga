@@ -55,6 +55,7 @@ ginga's memory, for agents and people: what earlier sessions decided and found, 
 - [[codebase/a-shared-element]]: how two elements of one key hand a motion over, and why the first frame only measures.
 - [[codebase/a-glide-on-an-element]]: where a gliding element's place comes from, so a scroll is not a move, and why a glide inside a glide does not move twice.
 - [[codebase/an-opened-element]]: how `.opened` lays out in a box at every progress and measures its own height a frame behind.
+- [[codebase/must-use-on-results-and-elements]]: which values warn when dropped, why a builder returning an element has no `#[must_use]` of its own, and the test that keeps each.
 
 ## Measurements
 

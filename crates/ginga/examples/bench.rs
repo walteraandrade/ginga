@@ -409,13 +409,18 @@ fn presence_leaving() -> Case {
     })
 }
 
-/// A slot whose content was swapped: the old leaves while the new arrives,
-/// each slower than a round, drawn once each frame.
+/// A slot whose content was swapped: the old, there from the start, leaves
+/// while the new arrives, each slower than a round, drawn once each frame.
 fn slot_swapping() -> Case {
     let ways = InOut::new(long_fade(), long_fade());
     let mut title = Slot::new(Swap::Sync);
-    title.show(1_u32, ways, Duration::ZERO);
+    title.show(1_u32, InOut::INSTANT, Duration::ZERO);
     title.show(2, ways, Duration::ZERO);
+    let [leaving, _, arriving] = title.sample(Duration::ZERO);
+    assert!(
+        leaving.is_some() && arriving.is_some(),
+        "one leaves while two arrives"
+    );
     case("slot swapping, frame", None, move |now| {
         black_box(black_box(&mut title).frame(now));
     })

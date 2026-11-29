@@ -279,30 +279,35 @@ impl<K, T> PresenceList<K, T> {
         let mut moved = 0.0;
         let mut swept_from: Option<f32> = None;
         let in_order = self.placed_in_order;
-        self.entries.retain_mut(|entry| {
-            let place = entry
-                .expected()
-                .filter(|_| in_order)
-                .map(|place| place - moved);
-            if !entry.wanted && entry.amount.has_settled(now) {
-                swept_from = swept_from.or(place);
-                return false;
-            }
-            if let (Some(from), Some(place)) = (swept_from.take(), place) {
-                moved += place - from;
-            }
-            // Nothing before it was let go: it has no move to take, and its
-            // position is not read.
-            let at_rest = moved != 0.0
-                && entry
-                    .position
-                    .as_ref()
-                    .is_some_and(|position| position.has_settled(now));
-            if at_rest {
-                entry.swept -= moved;
-            }
-            true
-        });
+        // Kept inside `retain_mut`'s loop: left to LLVM, the closure became a
+        // call of its own for each row, about ten instructions a row more.
+        self.entries.retain_mut(
+            #[inline(always)]
+            |entry| {
+                let place = entry
+                    .expected()
+                    .filter(|_| in_order)
+                    .map(|place| place - moved);
+                if !entry.wanted && entry.amount.has_settled(now) {
+                    swept_from = swept_from.or(place);
+                    return false;
+                }
+                if let (Some(from), Some(place)) = (swept_from.take(), place) {
+                    moved += place - from;
+                }
+                // Nothing before it was let go: it has no move to take, and its
+                // position is not read.
+                let at_rest = moved != 0.0
+                    && entry
+                        .position
+                        .as_ref()
+                        .is_some_and(|position| position.has_settled(now));
+                if at_rest {
+                    entry.swept -= moved;
+                }
+                true
+            },
+        );
     }
 }
 

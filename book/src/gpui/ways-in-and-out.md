@@ -16,6 +16,6 @@ present("toast", self.saved.then_some("Saved"), ways, |text| {
 .leave_to(Look::new().opacity(0.))
 ```
 
-What is there and what is leaving is kept under the id given to `present`. The id must be unique among its siblings: two elements with the same id under the same parent ids share one state and draw wrong, with no error. In a list, give each its key: `("toast", toast.id)`.
+What is there and what is leaving is kept under the id given to `present`. The id must be unique under its nearest ancestor with an id: GPUI tells elements apart only by the ids around them, and a `div` without an id is not one of them, so two elements with the same id share one state and draw wrong, with no error, even in two different rows of a list. In a list, give each row an id, or put the key in every id inside it: `("toast", toast.id)`.
 
 Content that is there in the first frame arrives too. Without `arrive_from` it appears at once, and without `leave_to` it is gone at once. Under reduced motion a way whose look names an opacity other than 1 keeps its transition and fades where the content is laid out, its offset left out; a way that only moves is taken at once after its delay. `.on_gone(|content, window, cx| ..)` is called with each content once it is gone, after the frame that finds it gone: to drop what the view kept for it, or to move the focus. An instant way out, or one that reduced motion makes instant, is over on the frame that starts it; content wanted again on its way out is not gone.

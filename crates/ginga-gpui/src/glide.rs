@@ -22,9 +22,12 @@ pub trait GlideExt: IntoElement + 'static {
     /// there. The motion is kept under `id` for as long as the element is
     /// drawn.
     ///
-    /// The id must be unique among its siblings: two elements with the same
-    /// id under the same parent ids share one motion, with no error. In a
-    /// list, give each its key, such as `("card", item.id)`.
+    /// The id must be unique under its nearest ancestor with an id: GPUI tells
+    /// elements apart only by the ids around them, and a `div` without an id is
+    /// not one of them, so two elements with the same id share one motion, with
+    /// no error, even in two different rows of a list. In a list, give each row
+    /// an id, or put the key in every id inside it, such as
+    /// `("card", item.id)`.
     ///
     /// ```ignore
     /// // Cards in a wrapping row: one that is added or removed reflows the others.

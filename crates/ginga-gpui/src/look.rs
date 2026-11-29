@@ -29,9 +29,12 @@ pub trait LookExt: Styled + IntoElement + 'static {
     /// motion lasts while the element is drawn in each frame; to keep it
     /// longer, use [`LookExt::look_with`].
     ///
-    /// The id must be unique among its siblings: two elements with the same
-    /// id under the same parent ids share one motion, with no error. In a
-    /// list, give each its key, such as `("card", item.id)`.
+    /// The id must be unique under its nearest ancestor with an id: GPUI tells
+    /// elements apart only by the ids around them, and a `div` without an id is
+    /// not one of them, so two elements with the same id share one motion, with
+    /// no error, even in two different rows of a list. In a list, give each row
+    /// an id, or put the key in every id inside it, such as
+    /// `("card", item.id)`.
     ///
     /// ```ignore
     /// let look = if self.open {

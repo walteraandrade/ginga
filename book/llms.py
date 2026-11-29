@@ -174,9 +174,8 @@ def root_items(crate):
     return declared(items)
 
 
-def api_differences():
-    """The root items of each crate that the API page leaves out or names wrongly."""
-    text = (SRC / API_PAGE).read_text()
+def api_differences(text):
+    """The root items of each crate that the API page's `text` leaves out or names wrongly."""
     sections = re.split(r"^## `(\w+)`\s*$", text, flags=re.M)
     on_page = dict(zip(sections[1::2], sections[2::2]))
     differences = []
@@ -285,6 +284,10 @@ def broken_links(files):
 def main():
     assert absolute("[x](../gpui/look.md#y)", "engine/motion.md") == f"[x]({SITE}gpui/look.html#y)"
     assert absolute("[x](#y) [z](https://a.b/c.md)", "cost.md") == "[x](#y) [z](https://a.b/c.md)"
+    assert use_leaves("a::{B, c::{D as E, self}, F as _}") == [(["a", "B"], "B"), (["a", "c", "D"], "E"), (["a", "c"], "c")]
+    assert use_leaves("self::x::Y") == [(["self", "x", "Y"], "Y")]
+    assert declared(["pub use ginga::{A};", "pub use self::b::B;", "pub use ginga;", "pub(crate) fn x()", "pub const fn y()", "pub struct Z"]) == ["ginga::A", "B", "ginga", "y", "Z"]
+    assert {"Clock", "Island", "ginga::Sequence"} <= set(root_items("ginga_gpui"))
 
     stale = stale_pins()
     if stale:
@@ -295,9 +298,15 @@ def main():
     if named != set(ABOUT_PAGE):
         sys.exit(f"ABOUT_PAGE and SUMMARY.md differ: missing {sorted(named - set(ABOUT_PAGE))}, extra {sorted(set(ABOUT_PAGE) - named)}")
 
-    differences = api_differences()
+    api_page = (SRC / API_PAGE).read_text()
+    differences = api_differences(api_page)
     if differences:
         sys.exit(f"{API_PAGE} and the crates' roots differ; give each root item a line `- `pub ..`` under its crate:\n" + "\n".join(differences))
+    # The page holds, so a page changed from it differs by exactly the change.
+    bad_page = api_page.replace("- `pub struct Motion<T: Animatable>`", "- `pub struct Moves`\n- `pub struct Trace`")
+    assert api_differences(bad_page) == ["`ginga`: missing ['Motion'], extra ['Moves'], listed twice ['Trace']"], api_differences(bad_page)
+    twice_only = api_page.replace("- `pub struct Trace`", "- `pub struct Trace`\n- `pub struct Trace`")
+    assert api_differences(twice_only) == ["`ginga`: missing [], extra [], listed twice ['Trace']"], api_differences(twice_only)
 
     pitch, notes = about()
     index = [f"# ginga\n\n> {pitch}\n"] + [f"- {note}" for note in notes]

@@ -11,7 +11,7 @@ Issue #103 cut the instructions a `Motion` pays per frame, measured with `crates
 - Each `Read` arm of `springing` takes its own `shape.phase(..)`. One phase before the `match read` kept `read` alive across the calls and cost every path, at rest included, three more saved registers.
 - `State` has no `settled` field: 8 bytes for one channel come back in a register.
 - `#[inline]` on `toward` lets it go into the frame: -20 at rest. On `sample` it helped `list frame` but cost `list sync` 0.3 %, so it is not there.
-- A drive keeps only what it uses: a tween its easing and length (its delay is in `start`), a coast its rate, a rest the time it ended. `Motion<f32>` went from 104 to 72 bytes, `LookMotion` from 1064 to 816. `#[repr(u32)]` on `Drive` did not help once the drives were slim, and was dropped.
+- A drive keeps only what it uses: a tween its easing and when it ends (its delay is in `start`), a coast its rate, a rest the time it ended. A tween keeps its end, `settle`, as a spring and a coast do, not its length: `has_settled` and `settles_at` then read one field for all three, and a moving tween pays one match on its drive, not two (20 instructions fewer on a tween frame, moving or settled, than keeping the length). `Motion<f32>` went from 104 to 72 bytes, `LookMotion` from 1064 to 816. `#[repr(u32)]` on `Drive` did not help once the drives were slim, and was dropped.
 
 **Tried and dropped.** Taking a coast's decay once per frame and skipping its speed when only the value is read: LLVM already hoists the `exp`, and the skip cost 5 instructions. `#[inline(never)]` on `springing`, on `Shape::phase` or on an over-damped helper each cost the spring cases 10 to 20.
 

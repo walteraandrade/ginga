@@ -629,6 +629,17 @@ ms           value
     }
 
     #[test]
+    fn a_second_pause_replaces_the_first() {
+        let once = up_and_half_back().forever().pause(ms(100));
+        let twice = up_and_half_back().forever().pause(ms(500)).pause(ms(100));
+        // Four rounds of 300 ms: in each round, in each pause, and at the
+        // starts of the next.
+        let times: Vec<u64> = (0..=1200).step_by(25).collect();
+        assert_eq!(values(&twice, &times), values(&once, &times));
+        assert_eq!(twice.sample(ms(1050)).value, 75.0);
+    }
+
+    #[test]
     fn a_mirrored_round_after_a_pause_holds_on_the_first_stop_and_an_odd_count_ends_on_the_last() {
         let keyframes = up_and_half_back().times(3).mirrored().pause(ms(100));
         assert_eq!(keyframes.settles_at(), Some(ms(800)));

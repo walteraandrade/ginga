@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use ginga::{KeyframesError, Sample, Stop};
+use ginga::{KeyframesError, Stop};
 use gpui::{App, EntityId, Window};
 
-use crate::{Animate, Clock};
+use crate::{Animate, Clock, reduced};
 
 /// Keyframes owned by a view: a value through several stops, which can repeat.
 ///
@@ -156,33 +156,27 @@ impl<T: Animate, const N: usize> Keyframes<T, N> {
     /// Call it while rendering the view that owns the keyframes. While they
     /// move it asks GPUI to render that view again.
     pub fn frame(&mut self, window: &Window, cx: &App) -> T {
-        let sample = self.sample(cx);
+        // Under reduced motion they rest, and ask for no frame.
+        if reduced(cx) {
+            return T::from_repr(self.stops.rest());
+        }
+        // The frame's time, read once: the value and the cap count from it.
+        let now = self.clock.now(cx);
+        let sample = self.stops.sample(now);
         if !sample.settled {
-            self.ask_for_a_frame(window, cx);
+            self.ask_for_a_frame(now, window, cx);
         }
         T::from_repr(sample.value)
     }
 
-    /// The keyframes' own sample this frame, or where they rest under reduced
-    /// motion.
-    fn sample(&mut self, cx: &App) -> Sample<T::Repr> {
-        if cx.reduce_motion() {
-            return Sample {
-                value: self.stops.rest(),
-                settled: true,
-            };
-        }
-        let now = self.clock.now(cx);
-        self.stops.sample(now)
-    }
-
-    fn ask_for_a_frame(&mut self, window: &Window, cx: &App) {
+    /// Asks for the next frame, or, with a cap, for a frame `every` after
+    /// `now`, the time this frame was drawn at.
+    fn ask_for_a_frame(&mut self, now: Duration, window: &Window, cx: &App) {
         let Some(every) = self.every else {
             window.request_animation_frame();
             return;
         };
         let view = window.current_view();
-        let now = self.clock.now(cx);
         if self
             .asked
             .is_some_and(|(asked, until)| asked == view && now < until)

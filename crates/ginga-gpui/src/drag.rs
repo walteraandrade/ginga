@@ -446,10 +446,15 @@ mod tests {
 
     use super::*;
 
-    /// What the window's move and release listeners hear while nothing holds
-    /// the element: they change nothing, and leave its clock unstarted.
+    /// What the window's move and release listeners call while nothing holds
+    /// the element: they change nothing, and read no clock.
+    ///
+    /// It stands in for a window test, which cannot see this: a window's
+    /// first frame already starts the element's clock. So it calls the
+    /// state's `move_to` and `release` straight, and tells a read by the
+    /// clock's `epoch`, which is how `Clock` works today and no contract.
     #[gpui::test]
-    fn an_idle_element_hears_the_pointer_without_reading_its_clock(cx: &mut TestAppContext) {
+    fn moved_or_released_while_not_held_the_state_reads_no_clock(cx: &mut TestAppContext) {
         let state = DragState::default();
         let drag = Drag::new();
         cx.update(|cx| {

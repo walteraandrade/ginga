@@ -370,9 +370,9 @@ def included(page, target):
     """What `{{#include target}}` puts in the page, as mdBook does: the whole file, or with
     `file:anchor` the lines between `ANCHOR: anchor` and `ANCHOR_END: anchor`, without the
     lines that mark an anchor."""
-    file, _, anchor = target.partition(":")
+    file, colon, anchor = target.partition(":")
     text = (SRC / page).parent.joinpath(file).read_text()
-    if not anchor:
+    if not colon:
         return text.rstrip("\n")
     if not re.fullmatch(r"[\w-]+", anchor):
         sys.exit(f"{page}: {{{{#include {target}}}}} is not a file or a file and an anchor")

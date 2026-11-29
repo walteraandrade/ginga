@@ -208,11 +208,13 @@ impl DragState {
 
     /// The pointer moves to `pointer`, and the element with it.
     fn move_to(&self, pointer: Point<Pixels>, drag: &Drag, cx: &App) -> bool {
-        let mut dragging = self.0.borrow_mut();
-        let now = dragging.clock.now(cx);
+        let dragging = &mut *self.0.borrow_mut();
+        // Heard on every move in the window: the clock is read only while
+        // the element is held.
         let Some(held) = &mut dragging.held else {
             return false;
         };
+        let now = dragging.clock.now(cx);
         let movement = drag.keep_along(point(
             pointer.x - held.pointer.x,
             pointer.y - held.pointer.y,
@@ -241,10 +243,10 @@ impl DragState {
     /// The pointer lets go: the element keeps the pointer's speed.
     fn release(&self, drag: &Drag, cx: &App) -> bool {
         let mut dragging = self.0.borrow_mut();
-        let now = dragging.clock.now(cx);
         let Some(held) = dragging.held.take() else {
             return false;
         };
+        let now = dragging.clock.now(cx);
         let speed = Point::from_repr(held.trail.speed(now));
         dragging.let_go(held.at, speed, drag, now, cx);
         true
@@ -435,5 +437,28 @@ impl<E: Styled + IntoElement + 'static> Element for Dragged<E> {
                 cx.notify(view);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    /// What the window's move and release listeners hear while nothing holds
+    /// the element: they change nothing, and leave its clock unstarted.
+    #[gpui::test]
+    fn an_idle_element_hears_the_pointer_without_reading_its_clock(cx: &mut TestAppContext) {
+        let state = DragState::default();
+        let drag = Drag::new();
+        cx.update(|cx| {
+            assert!(!state.move_to(point(px(40.), px(30.)), &drag, cx));
+            assert!(!state.release(&drag, cx));
+        });
+        assert!(
+            state.0.borrow().clock.epoch.is_none(),
+            "the clock starts at the element's first frame, not at a move"
+        );
     }
 }

@@ -417,6 +417,7 @@ fn split(since: Duration, period: Duration) -> (u128, Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Color, Map};
 
     fn ms(millis: u64) -> Duration {
         Duration::from_millis(millis)
@@ -482,6 +483,47 @@ ms           value
 200         50.000  settled
 "
         );
+    }
+
+    #[test]
+    fn each_channel_moves_between_the_channels_of_its_own_two_stops() {
+        // The two channels go different ways, so a stop paired with another
+        // stop's channels, in one channel or both, shows.
+        let keyframes = Keyframes::new([
+            Stop::new(ms(0), (0.0, 80.0), Easing::Linear),
+            Stop::new(ms(100), (40.0, 0.0), Easing::Linear),
+            Stop::new(ms(200), (100.0, 20.0), Easing::Linear),
+        ])
+        .unwrap();
+        let at = |t| keyframes.sample(ms(t));
+        assert_eq!(at(0).value, (0.0, 80.0));
+        assert_eq!(at(50).value, (20.0, 40.0));
+        assert_eq!(at(100).value, (40.0, 0.0));
+        assert_eq!(at(150).value, (70.0, 10.0));
+        assert_eq!(at(200).value, (100.0, 20.0));
+        assert!(at(200).settled);
+    }
+
+    #[test]
+    fn color_keyframes_mix_each_segment_as_a_map_between_its_stops() {
+        let (red, green, blue) = (
+            Color::hex(0xff_00_00),
+            Color::hex(0x00_ff_00),
+            Color::hex(0x00_00_ff).with_alpha(0.5),
+        );
+        let keyframes = Keyframes::new([
+            Stop::new(ms(0), red, Easing::Linear),
+            Stop::new(ms(100), green, Easing::Linear),
+            Stop::new(ms(200), blue, Easing::Linear),
+        ])
+        .unwrap();
+        let halfway = |from, to| Map::new(0.0, 1.0, from, to).unwrap().at(0.5);
+        assert_eq!(keyframes.sample(ms(50)).value, halfway(red, green));
+        assert_eq!(keyframes.sample(ms(150)).value, halfway(green, blue));
+        // The ends come back exactly as they were given.
+        assert_eq!(keyframes.sample(ms(0)).value, red);
+        let end = keyframes.sample(ms(200));
+        assert_eq!((end.value, end.settled), (blue, true));
     }
 
     #[test]

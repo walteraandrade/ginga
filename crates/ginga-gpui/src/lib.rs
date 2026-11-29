@@ -587,10 +587,10 @@ impl<T> Presence<T> {
     /// takes the focus away if it was inside.
     pub fn frame(&mut self, window: &mut Window, cx: &mut App) -> Option<Drawn<'_, T>> {
         let now = self.clock.now(cx);
-        if self.engine.frame(now).is_some_and(|shown| shown.moving()) {
+        let shown = self.engine.frame(now);
+        if shown.as_ref().is_some_and(Shown::moving) {
             window.request_animation_frame();
         }
-        let shown = self.engine.sample(now);
         let mut marks = self.marks.borrow_mut();
         // Gone since the last frame, which was the last to draw it, or hidden
         // and shown again: its focus tree says whether the focus was inside.

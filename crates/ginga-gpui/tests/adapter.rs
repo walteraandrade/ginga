@@ -278,6 +278,48 @@ fn a_presence_lets_go_of_its_content_once_the_way_out_is_over(cx: &mut TestAppCo
     assert_eq!(next_frame(&window, cx), 0);
 }
 
+std::thread_local! {
+    static EASED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A linear easing that counts, on this thread, each time it is asked: once
+/// for each read of a moving tween.
+fn counted(progress: f32) -> f32 {
+    EASED.set(EASED.get() + 1);
+    progress
+}
+
+#[gpui::test]
+fn a_presence_reads_its_amount_once_a_frame(cx: &mut TestAppContext) {
+    let fade = Tween::new(ms(200), Easing::Custom(counted));
+    let (window, drawn) = open_toaster(cx);
+    window
+        .update(cx, |toaster, _, cx| {
+            toaster.toast.show(Rc::new(()), fade, cx);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.executor().advance_clock(ms(100));
+    EASED.take();
+    assert_eq!(next_frame(&window, cx), 1);
+    assert_eq!(last(&drawn), Some((Phase::Entering, 0.5)));
+    assert_eq!(EASED.take(), 1, "arriving");
+
+    window
+        .update(cx, |toaster, _, cx| {
+            toaster.toast.hide(fade, cx);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.executor().advance_clock(ms(50));
+    EASED.take();
+    next_frame(&window, cx);
+    assert_eq!(last(&drawn), Some((Phase::Exiting, 0.375)));
+    assert_eq!(EASED.take(), 1, "leaving");
+}
+
 #[gpui::test]
 fn show_and_hide_move_at_once_under_reduced_motion(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));

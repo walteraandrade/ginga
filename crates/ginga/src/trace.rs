@@ -38,8 +38,8 @@ pub struct Trace {
 }
 
 /// What a [`Trace`] can write down: a [`Motion`], a
-/// [`LookMotion`](crate::LookMotion) or [`Keyframes`](crate::Keyframes). It is
-/// sealed: those are the only ones.
+/// [`LookMotion`](crate::LookMotion), [`Keyframes`](crate::Keyframes) or a
+/// [`Mapped`](crate::Mapped) value. It is sealed: those are the only ones.
 ///
 /// ```compile_fail
 /// use std::time::Duration;

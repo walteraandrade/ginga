@@ -1,6 +1,6 @@
 # The API at a glance
 
-Every item at the root of both crates, with its signature, and under it the calls it has. Arguments are in the order a call takes them. The other pages show how the items work together; [docs.rs](https://docs.rs/ginga) has each one's full doc comment, for [`ginga`](https://docs.rs/ginga) and for [`ginga-gpui`](https://docs.rs/ginga-gpui).
+Every item at the root of both crates, with its signature, and under it the calls it has. Arguments are in the order a call takes them. The other pages show how the items work together; each one's full doc comment is on docs.rs, for [`ginga`](https://docs.rs/ginga) and [`ginga-gpui`](https://docs.rs/ginga-gpui).
 
 A transition argument is `impl Into<Transition>`: a `Spring`, a `Tween` or a `Transition`. A look's is `impl Into<Transitions>`: the same, or a `Transitions`. `now` is a `Duration` on whatever clock the caller keeps; in a GPUI view, the adapter reads it from the frame and the call takes `cx` instead.
 

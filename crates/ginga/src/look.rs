@@ -299,6 +299,10 @@ macro_rules! values {
         pub struct LookMotion {
             target: Look,
             $($field: Motion<$repr>,)*
+            /// When the last value the target names is settled, worked out
+            /// when the target is set: from then on, a sample reads no motion.
+            /// Whatever changes a value's motion sets it again.
+            settles: Option<Duration>,
         }
 
         /// A transition for each value of a [`Look`].
@@ -532,6 +536,7 @@ macro_rules! values {
                             .map($to)
                             .unwrap_or_else(|| <$repr>::from_channels(Default::default())),
                     ),)*
+                    settles: None,
                 }
             }
 
@@ -555,6 +560,11 @@ macro_rules! values {
                     now,
                 );)*
                 self.target = look;
+                let mut settles = None;
+                $(if look.$field.is_some() {
+                    settles = settles.max(self.$field.settles_at());
+                })*
+                self.settles = settles;
             }
 
             /// When the last value the target names is settled on it, or
@@ -575,21 +585,26 @@ macro_rules! values {
             /// ```
             #[must_use]
             pub fn settles_at(&self) -> Option<Duration> {
-                let mut at = None;
-                $(if self.target.$field.is_some() {
-                    at = at.max(self.$field.settles_at());
-                })*
-                at
+                self.settles
             }
 
             /// The look at `now`, with the values the target names. It never
             /// changes the motion.
             #[must_use]
             pub fn sample(&self, now: Duration) -> Sample<Look> {
-                let mut settled = true;
                 let target = self.target;
-                let look = Look {
-                    $($field: read(target.$field.map($to), &self.$field, now, &mut settled).map($from),)*
+                // Past the end every value is settled, on its motion's own
+                // target. `None` sorts below every time, as `max` wants: no
+                // value moves then.
+                let mut settled = true;
+                let look = if self.settles.is_none_or(|end| now >= end) {
+                    Look {
+                        $($field: target.$field.map(|_| ($from)(self.$field.target())),)*
+                    }
+                } else {
+                    Look {
+                        $($field: read(target.$field.map($to), &self.$field, now, &mut settled).map($from),)*
+                    }
                 };
                 Sample {
                     value: look,
@@ -941,6 +956,51 @@ ms               x           y     opacity
         assert!(last.settled);
         assert_eq!(last.values, [-12.5, 3.0, 320.0, 180.0, 6.0]);
         assert_eq!(card.sample(last.at).value, target);
+    }
+
+    #[test]
+    fn a_settled_look_gives_what_each_of_its_values_gives() {
+        let blue = Color::new(0.2, 0.4, 0.9, 1.0);
+        let mut card = LookMotion::at(Look::new().width(0.0).opacity(0.0).background(blue));
+        let delayed = Transitions::new()
+            .all(glide())
+            .width(Spring::BOUNCY)
+            .background(glide().delay(ms(30)));
+        card.set_target(
+            Look::new()
+                .width(100.0)
+                .opacity(-0.0)
+                .background(Color::TRANSPARENT)
+                .radius(4.0),
+            delayed,
+            ms(10),
+        );
+        let end = card.settles_at().unwrap();
+        for now in [
+            ms(0),
+            ms(10),
+            ms(100),
+            end.saturating_sub(ms(1)),
+            end,
+            end + ms(1),
+            ms(60_000),
+        ] {
+            let sample = card.sample(now);
+            let target = card.target;
+            let each = Look {
+                width: target.width.map(|_| card.width.sample(now).value.0[0]),
+                opacity: target.opacity.map(|_| card.opacity.sample(now).value),
+                radius: target.radius.map(|_| card.radius.sample(now).value.0[0]),
+                background: target.background.map(|_| card.background.sample(now).value),
+                ..Look::new()
+            };
+            assert_eq!(sample.value, each, "at {now:?}");
+            assert_eq!(sample.settled, now >= end, "at {now:?}");
+        }
+        // The opacity's motion was already on 0.0, so it stays there: a
+        // settled look gives its values' own ends, to the bit.
+        let settled = card.sample(end).value.opacity.unwrap();
+        assert_eq!(settled.to_bits(), 0.0f32.to_bits());
     }
 
     #[test]

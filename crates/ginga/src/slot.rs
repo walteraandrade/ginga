@@ -528,6 +528,7 @@ mod tests {
     }
 
     #[test]
+    #[deny(unfulfilled_lint_expectations)]
     fn content_dropped_unread_is_not_handed_back_again() {
         let mut slot = Slot::new(Swap::Sync);
         slot.show("one", ways(), ms(0));

@@ -10,5 +10,7 @@
 - The message says what is wrong and what to use, for example the range and its ends.
 - A value that is checked only with `debug_assert!`, clamped silently, or left to panic in a frame is a finding.
 - A test builds the invalid value and asserts the error.
+- A value that is a type's own constant, such as `Animatable::PRECISION`, has no constructor to return an error: it is checked by a `const { assert!(..) }` in `Motion::at`, which every motion goes through, and a `compile_fail,E0080` doctest proves it. The check runs when the motion is built for that type, so `cargo build` and `cargo test` report it and `cargo check` does not (#108).
+- A value that is not finite, given to a motion that is already built (a target, a snap point, a limit), is ignored as a look ignores one: it would keep a motion from settling (#108).
 
 Related: [[principles/a-small-api]].

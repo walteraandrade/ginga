@@ -153,12 +153,14 @@ impl<T: PartialEq + 'static> Present<T> {
     /// the content's number so what it holds lasts while it swaps, with the
     /// look of where it is, and covered while it leaves. What a swap sends
     /// away lies at the top left, out of the layout. While it leaves, the
-    /// cover takes the focus from inside it once this frame is drawn.
+    /// cover takes the focus from inside it once this frame is drawn; with
+    /// the focus outside every content, it is told so and checks nothing.
     fn drawn(
         &self,
         shown: &Shown<'_, Numbered<T>>,
         swapped_out: bool,
         came_back: Option<u64>,
+        focus_inside: bool,
         ways: &Ways,
     ) -> WithLook<Covered<gpui::Stateful<gpui::Div>>> {
         let coming_back = came_back == Some(shown.content.number);
@@ -181,7 +183,13 @@ impl<T: PartialEq + 'static> Present<T> {
         if swapped_out {
             drawn = drawn.absolute().top_0().left_0();
         }
-        shown.cover(drawn).with_look(look)
+        let covered = shown.cover(drawn);
+        if focus_inside {
+            covered
+        } else {
+            covered.focus_outside()
+        }
+        .with_look(look)
     }
 }
 
@@ -348,8 +356,12 @@ impl<T: PartialEq + 'static> Element for Present<T> {
                 kept.came_back = None;
             }
             let came_back = kept.came_back;
+            // The last frame's focus tree says whether the focus is in any
+            // content: content leaves only after a frame drew it, under the
+            // mark. With the focus elsewhere, nothing leaving needs a check.
+            let focus_inside = anything && kept.mark.contains_focused(window, cx);
             let drawn = |shown: &Shown<'_, Numbered<T>>, swapped_out: bool| {
-                self.drawn(shown, swapped_out, came_back, &ways)
+                self.drawn(shown, swapped_out, came_back, focus_inside, &ways)
             };
             let leaving = [first, second]
                 .into_iter()

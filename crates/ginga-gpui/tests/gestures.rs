@@ -280,20 +280,33 @@ fn the_pointer_leaving_the_window_ends_the_hover(cx: &mut TestAppContext) {
     assert_eq!(button.width_after(100), px(150.), "back in: hovered again");
 }
 
+/// Below the button, where it is when `shift` moves it down by 230 px.
+const BELOW: (f32, f32) = (20., 250.);
+
 #[gpui::test]
 fn the_pointer_coming_into_and_leaving_the_window_away_from_the_element_draws_nothing(
     cx: &mut TestAppContext,
 ) {
-    let mut button = open(cx);
-    button.move_to(AWAY, None);
+    comes_in_and_leaves_away_from_the_element(open(cx));
+}
+
+#[gpui::test]
+fn away_from_a_look_kept_in_a_look_state_the_pointer_coming_in_draws_nothing(
+    cx: &mut TestAppContext,
+) {
+    comes_in_and_leaves_away_from_the_element(open_as(cx, true));
+}
+
+fn comes_in_and_leaves_away_from_the_element(mut button: Opened<'_>) {
+    button.move_to(BELOW, None);
     button.cx.run_until_parked();
     let frames = button.drawn.borrow().len();
     button.cx.simulate_event(MouseExitEvent {
-        position: point(px(AWAY.0), px(AWAY.1)),
+        position: point(px(BELOW.0), px(BELOW.1)),
         pressed_button: None,
         modifiers: Modifiers::none(),
     });
-    button.move_to(AWAY, None);
+    button.move_to(BELOW, None);
     button.cx.run_until_parked();
     assert_eq!(button.frames_asked(), 0, "no frame asked for");
     button.cx.run_until_parked();
@@ -302,6 +315,12 @@ fn the_pointer_coming_into_and_leaving_the_window_away_from_the_element_draws_no
         frames,
         "neither the exit nor the move back in draws the view again"
     );
+    // Yet the move back in was heard: the button, moved under the still
+    // pointer, is hovered.
+    button.shift.set(230.);
+    button.cx.update(|window, _| window.refresh());
+    assert_eq!(button.width_after(0), px(100.), "the frame it moves in");
+    assert_eq!(button.width_after(100), px(150.), "then it is hovered");
 }
 
 #[gpui::test]

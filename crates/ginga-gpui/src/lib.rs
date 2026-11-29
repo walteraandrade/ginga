@@ -4,6 +4,9 @@
 //! [`Motion::toward`] while rendering:
 //!
 //! ```ignore
+//! use ginga_gpui::Spring;
+//! use gpui::{Context, IntoElement, Pixels, Render, Styled, Window, div, px};
+//!
 //! struct Panel {
 //!     open: bool,
 //!     width: ginga_gpui::Motion<Pixels>,

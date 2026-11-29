@@ -9,7 +9,13 @@ use crate::{Animate, Clock, reduced};
 
 /// Keyframes owned by a view: a value through several stops, which can repeat.
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Easing, Keyframes, KeyframesError, Stop};
+/// # use gpui::{Context, IntoElement, Render, Styled, Window, div, rgb};
+/// # struct Dot { breath: Keyframes<f32, 2> }
+/// # impl Dot {
+/// # fn new() -> Result<Self, KeyframesError> {
 /// let ms = Duration::from_millis;
 ///
 /// // Built once, with the view:
@@ -20,10 +26,17 @@ use crate::{Animate, Clock, reduced};
 /// .forever()
 /// .mirrored()
 /// .at_most_every(ms(33));
+/// # Ok(Self { breath })
+/// # }
+/// # }
+/// # impl Render for Dot {
+/// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 ///
 /// // While rendering:
 /// let opacity = self.breath.frame(window, cx);
 /// div().size_2().rounded_full().bg(rgb(0x3b6ef5)).opacity(opacity)
+/// # }
+/// # }
 /// ```
 ///
 /// They start on the first frame that draws them; [`restart`](Self::restart)

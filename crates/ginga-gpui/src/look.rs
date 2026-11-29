@@ -36,13 +36,20 @@ pub trait LookExt: Styled + IntoElement + 'static {
     /// an id, or put the key in every id inside it, such as
     /// `("card", item.id)`.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{Look, LookExt, Spring};
+    /// # use gpui::{Context, IntoElement, Render, Styled, Window, div, rgb};
+    /// # struct Card { open: bool }
+    /// # impl Render for Card {
+    /// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
     /// let look = if self.open {
     ///     Look::new().size(320., 200.).opacity(1.)
     /// } else {
     ///     Look::new().size(160., 100.).opacity(0.6)
     /// };
     /// div().bg(rgb(0x2a2f3a)).look("card", look, Spring::SNAPPY)
+    /// # }
+    /// # }
     /// ```
     fn look(
         self,
@@ -113,9 +120,17 @@ impl LookState {
     ///
     /// Reading it changes nothing, starts no clock and asks for no frame.
     ///
-    /// ```ignore
+    /// ```
+    /// # use std::time::Duration;
+    /// # use ginga_gpui::{LookState, Trace};
+    /// # use gpui::App;
+    /// # struct Page { card: LookState }
+    /// # impl Page {
+    /// # fn write_down(&self, cx: &App) {
     /// let (motion, now) = self.card.inspect(cx).unwrap();
     /// println!("{}", Trace::of(&motion, now, Duration::from_millis(16)));
+    /// # }
+    /// # }
     /// ```
     #[must_use]
     pub fn inspect(&self, cx: &App) -> Option<(LookMotion, std::time::Duration)> {
@@ -527,11 +542,16 @@ impl Global for AppTransitions {}
 /// Sets the transitions every declared look in the app uses for the values
 /// its own transitions leave out. Set them once, as the app starts:
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Easing, Spring, Transitions, Tween};
+/// # fn start(cx: &mut gpui::App) {
+/// # let ms = Duration::from_millis;
 /// ginga_gpui::set_default_look_transitions(
 ///     Transitions::new().offset(Spring::BOUNCY).opacity(Tween::new(ms(200), Easing::Out)),
 ///     cx,
 /// );
+/// # }
 /// ```
 pub fn set_default_look_transitions(transitions: impl Into<Transitions>, cx: &mut App) {
     cx.set_global(AppTransitions(transitions.into()));

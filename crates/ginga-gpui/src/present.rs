@@ -35,13 +35,22 @@ use crate::{
 /// different rows of a list. In a list, give each row an id, or put the key in
 /// every id inside it, such as `("toast", item.id)`.
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Easing, InOut, Look, Spring, Tween, present};
+/// # use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, rgb};
+/// # struct Saved { saved: bool }
+/// # impl Render for Saved {
+/// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+/// # let ms = Duration::from_millis;
 /// let ways = InOut::new(Spring::SNAPPY, Tween::new(ms(150), Easing::In));
 /// present("toast", self.saved.then_some("Saved"), ways, |text| {
 ///     div().px_3().py_2().bg(rgb(0x2a2f3a)).child(*text)
 /// })
 /// .arrive_from(Look::new().offset(0., 16.).opacity(0.))
 /// .leave_to(Look::new().opacity(0.))
+/// # }
+/// # }
 /// ```
 pub fn present<T, E>(
     id: impl Into<ElementId>,
@@ -95,13 +104,25 @@ impl<T: PartialEq + 'static> Present<T> {
     /// and dropped unseen, or content that was there when this element
     /// stopped being drawn.
     ///
-    /// ```ignore
+    /// ```
+    /// # use std::collections::HashSet;
+    /// # use ginga_gpui::{InOut, Look, present};
+    /// # use gpui::{Context, IntoElement, ParentElement, Render, SharedString, Window, div};
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # struct Toast(u32);
+    /// # impl Toast { fn text(&self) -> SharedString { "Saved".into() } }
+    /// # struct Toasts { toast: Option<Toast>, undo: HashSet<Toast> }
+    /// # impl Render for Toasts {
+    /// # fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// # let ways = InOut::INSTANT;
     /// let view = cx.entity().downgrade();
     /// present("toast", self.toast, ways, |toast| div().child(toast.text()))
     ///     .leave_to(Look::new().opacity(0.))
     ///     .on_gone(move |toast, _, cx| {
     ///         view.update(cx, |this, _| this.undo.remove(&toast)).ok();
     ///     })
+    /// # }
+    /// # }
     /// ```
     pub fn on_gone(mut self, gone: impl FnMut(T, &mut Window, &mut App) + 'static) -> Self {
         self.on_gone = Some(Box::new(gone));

@@ -23,11 +23,15 @@ pub trait SharedExt: Styled + IntoElement + 'static {
     /// element of that key has just gone, it does not appear in its place:
     /// it travels there from where the other one was, with `transition`.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{SharedExt, Spring};
+    /// # use gpui::{InteractiveElement, IntoElement, ParentElement, Rgba, Styled, div, px};
+    /// # fn tab(tab: &'static str, selected: bool, accent: Rgba) -> impl IntoElement {
     /// // In each tab: only the selected one draws the mark.
     /// div().id(tab).children(selected.then(|| {
     ///     div().h(px(2.)).w_full().bg(accent).shared("tab-mark", Spring::SNAPPY)
     /// }))
+    /// # }
     /// ```
     fn shared(
         self,

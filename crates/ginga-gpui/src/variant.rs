@@ -23,12 +23,24 @@ use crate::Clock;
 /// its place in the schedule, and the views that drew them are rendered
 /// again, cached ones too.
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Look, LookExt, Order, Spring, Variant};
+/// # use gpui::{Context, IntoElement, ParentElement, Render, Window, div};
 /// #[derive(Clone, Copy, PartialEq)]
 /// enum Menu { Hidden, Shown }
 ///
+/// # struct Menus { menu: Variant<Menu> }
+/// # impl Menus {
+/// # fn new() -> Self {
+/// # let ms = Duration::from_millis;
 /// // In the view's state:
 /// let menu = Variant::new(Menu::Hidden).stagger(ms(40)).order(Order::ParentFirst);
+/// # Self { menu }
+/// # }
+/// # }
+/// # impl Render for Menus {
+/// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 ///
 /// // While rendering:
 /// let shown = self.menu.name() == Menu::Shown;
@@ -39,9 +51,15 @@ use crate::Clock;
 ///         let row = if shown { Look::new().offset(0., 0.).opacity(1.) } else { Look::new().offset(0., 8.).opacity(0.) };
 ///         div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n)
 ///     }))
+/// # }
+/// # }
+/// # impl Menus {
+/// # fn open(&mut self, cx: &mut Context<Self>) {
 ///
 /// // On a click:
 /// self.menu.set(Menu::Shown, cx);
+/// # }
+/// # }
 /// ```
 ///
 /// Clones share one variant. Under reduced motion the schedule is dropped:
@@ -118,13 +136,22 @@ impl<N: Copy + PartialEq + 'static> Variant<N> {
     /// [`Order::ChildrenFirst`]. The order given to [`order`](Self::order)
     /// stays the one for `set`.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{Order, Variant};
+    /// # use gpui::Context;
+    /// # #[derive(Clone, Copy, PartialEq)]
+    /// # enum Menu { Hidden, Shown }
+    /// # struct Menus { menu: Variant<Menu> }
+    /// # impl Menus {
+    /// # fn toggle(&mut self, cx: &mut Context<Self>) {
     /// // On a click:
     /// let (name, order) = match self.menu.name() {
     ///     Menu::Hidden => (Menu::Shown, Order::ParentFirst),
     ///     Menu::Shown => (Menu::Hidden, Order::ChildrenFirst),
     /// };
     /// self.menu.set_in_order(name, order, cx);
+    /// # }
+    /// # }
     /// ```
     pub fn set_in_order(&self, name: N, order: Order, cx: &mut App) {
         self.show(cx, |variant, now| variant.set_in_order(name, order, now));

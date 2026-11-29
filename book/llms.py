@@ -8,9 +8,11 @@ Run after `mdbook build book`: python3 book/llms.py book/book
 
 What it writes is the page as mdBook shows it: `{{#include ..}}` is expanded, and in Rust
 examples the lines rustdoc hides (`# ` at the start) are shown. It exits with an error when a page
-of `SUMMARY.md` has no line in `ABOUT_PAGE`, when `API_PAGE` and the items at the root of a crate
-differ, when a `pub fn` signature on `API_PAGE` is in no crate's source, when a link it wrote does not reach the built site, or when the app's `gpui` and
-`gpui_platform` lines in `PIN_PLACES` do not hold the workspace's pin.
+of `SUMMARY.md` has no line in `ABOUT_PAGE`, when a root item is named in no line of `ABOUT_PAGE`
+but `API_PAGE`'s, when `API_PAGE` and the items at the root of a crate differ, when a `pub fn`
+signature on `API_PAGE` is in no crate's source, when a link it wrote does not reach the built
+site, or when the app's `gpui` and `gpui_platform` lines in `PIN_PLACES` do not hold the
+workspace's pin.
 """
 
 import json
@@ -25,24 +27,25 @@ SRC = BOOK / "src"
 ROOT = BOOK.parent
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else BOOK / "book")
 
-# What each page answers, for `llms.txt`. Every page of `SUMMARY.md` has a line; the run fails otherwise.
+# What each page answers, for `llms.txt`, naming the types the page documents. Every page of `SUMMARY.md`
+# has a line, and every root item is named in a line other than the API page's; the run fails otherwise.
 ABOUT_PAGE = {
     "introduction.md": "What ginga is, its two crates, and its two goals: performance first, then ease of use for AI agents.",
     "getting-started.md": "The lines to add to Cargo.toml, for the engine and for a GPUI app: the adapter, the GPUI it pins, and GPUI's platform, which opens the window.",
     "when-to-use.md": "When ginga fits and when it does not: what it does, its non-goals, its limits in GPUI, and the alternatives.",
     "recipes.md": "A table from what you want to do to the call that does it, and whole programs that compile.",
-    "engine/motion.md": "`Motion` and its `Sample`: a value toward a target with a `Transition`, a `Spring` (`SpringError`) or a `Tween` with an `Easing`; `Animatable` and `Color`; delays and staggers; `Keyframes`, `Stop` and `KeyframesError`; coasting after a throw with `Coast` and a `Trail`; derived values with `Map` (`MapError`); a `Sequence` of `Step`s over anything `Retarget`, and `SettledOnce`.",
+    "engine/motion.md": "`Motion` and its `Sample`: a value toward a target with a `Transition`, a `Spring` (`SpringError`) or a `Tween` with an `Easing`; `Animatable` and `Color`; delays and staggers; `Keyframes`, `Stop` and `KeyframesError`; coasting after a throw with `Coast` (`CoastError`) and a `Trail`; derived values with `Map` (`MapError`); a `Sequence` of `Step`s over anything `Retarget`, `ginga_gpui::sequence` for one in a view, and `SettledOnce`.",
     "engine/presence.md": "`Presence`, `PresenceList` and `Slot` with its `Swap`: things that come and go and are drawn while they leave, in a `Phase`, with an `InOut`; lists that reorder; a leaving look mixed with `Look::mix`.",
-    "engine/trace.md": "`Trace`: a `Traceable` (`Motion`, `LookMotion`, `Keyframes`, `Mapped`) written down as a table of times and values, for tests and logs.",
-    "gpui/view.md": "`ginga_gpui::Motion` in a GPUI view and the types it moves (`Animate`); `ginga_gpui::Presence` and the `Drawn` its frame gives, `CoverExt::cover`, `ginga_gpui::PresenceList`, and `Clock` for an engine motion: the frame's clock, frame requests and reduced motion, which the app turns on; the trait to import for each call (`LookExt`, `GlideExt`, `OpenExt`, `SharedExt`, `DragExt`, `CoverExt`); how unique an id must be.",
-    "gpui/look.md": "`LookExt::look`: declare a GPUI element's `Look` (offset, opacity, size, radius, colors as `Color` or `ginga_gpui::color`) and let it get there, with `Transitions` and `set_default_look_transitions`; `look_with` and a `LookState` the view owns; `with_look` for a look with no motion; `LookMotion` underneath.",
+    "engine/trace.md": "`Trace`: a `Traceable` (`Motion`, `LookMotion`, `Keyframes`, `Mapped`) written down as a table of times and values, a `Row` each, for tests and logs.",
+    "gpui/view.md": "`ginga_gpui::Motion` in a GPUI view and the types it moves (`Animate`), each through a stand-in such as `InPixels`; `ginga_gpui::Presence` and the `Drawn` its frame gives, read through methods, where the engine's `Shown` and `ShownItem` are read through fields; `CoverExt::cover` and its `Covered`, for any `Coverable`; `ginga_gpui::PresenceList`; `Clock` and `unless_reduced` for an engine motion: the frame's clock, frame requests and reduced motion, which the app turns on; the trait to import for each call (`LookExt`, `GlideExt`, `OpenExt`, `SharedExt`, `DragExt`, `CoverExt`); how unique an id must be.",
+    "gpui/look.md": "`LookExt::look`: declare a GPUI element's `Look` (offset, opacity, size, radius, colors as `Color` or `ginga_gpui::color`) and let it get there, with `Transitions` and `set_default_look_transitions`; `look_with` and a `LookState` the view owns; `with_look` and its `WithLook` for a look with no motion; `LookMotion` underneath.",
     "gpui/look-moment.md": "`Looked::hover`, `Looked::pressed`, `Looked::focused`: a look while the pointer is over an element, while it is pressed, or while it has focus.",
     "gpui/ways-in-and-out.md": "`present(..)` and its `Present` (`arrive_from`, `leave_to`, `swap` with a `Swap`, `on_gone`), with an `InOut`: an element that arrives and leaves, drawn on its way out, with no field in the view.",
-    "gpui/glide.md": "`GlideExt::glides`: an element travels to where layout puts it instead of jumping.",
+    "gpui/glide.md": "`GlideExt::glides` and its `Glides`: an element travels to where layout puts it instead of jumping.",
     "gpui/opened.md": "`OpenExt::opened` and `Opened::height_glides`: an element opens to its own height, as an accordion.",
-    "gpui/shared.md": "`SharedExt::shared`: one thing in two places; it flies from one to the other.",
-    "gpui/variants.md": "`ginga_gpui::Variant` with an `Order`, `Looked::leads`, `Looked::follows`: a parent's state that its children follow one after another.",
-    "gpui/drag.md": "`DragExt::draggable` with a `Drag` and a `DragState`: drag an element, throw it with a `Coast`, keep it inside limits or on snap points.",
+    "gpui/shared.md": "`SharedExt::shared` and its `Shared`: one thing in two places; it flies from one to the other.",
+    "gpui/variants.md": "`ginga_gpui::Variant` with an `Order`, `Looked::leads`, `Looked::follows`, and the engine's `Variant`, the schedule alone: a parent's state that its children follow one after another.",
+    "gpui/drag.md": "`DragExt::draggable` with a `Drag` and a `DragState`, giving a `Dragged`: drag an element, throw it with a `Coast`, keep it inside limits or on snap points.",
     "gpui/loop.md": "`ginga_gpui::Keyframes` with its `Stop`s: a loop in a view, and a cap on how often it draws (`at_most_every`).",
     "gpui/island.md": "`Island`: keep a motion in a small view so the heavy views beside it are not rendered again.",
     "gallery.md": "The gallery app: a page for each feature, and how to record one.",
@@ -228,6 +231,25 @@ def api_differences(text):
     return differences
 
 
+def unnamed_items():
+    """The root items that no `ABOUT_PAGE` line but the API page's names in backticks. An adapter
+    item with the name of an engine item is named `ginga_gpui::Name`; a re-export of the engine
+    is the engine's item."""
+    lines = [about for page, about in ABOUT_PAGE.items() if page != API_PAGE]
+    spans = [span for about in lines for span in re.findall(r"`([^`]+)`", about)]
+    engine = set(root_items("ginga"))
+    unnamed = []
+    for crate in CRATE_ROOTS:
+        for name in root_items(crate):
+            if "::" in name or name in CRATE_ROOTS:
+                continue
+            named = f"{crate}::{name}" if crate == "ginga_gpui" and name in engine else name
+            ways = {named, f"{crate}::{name}"}
+            if not any(re.search(rf"(?<![\w:]){re.escape(way)}\b", span) for span in spans for way in ways):
+                unnamed.append(named)
+    return unnamed
+
+
 def pages():
     """The pages `SUMMARY.md` links, in order, with the section each is under."""
     section = "Start here"
@@ -350,6 +372,10 @@ def main():
     assert stale_signatures(swapped, source) == ["pub fn coast_within(&mut self, coast: Coast, velocity: T, min: T, max: T, now: Duration)"]
     assert signature("pub fn f(\n    mut a: &mut std::rc::Rc<T>,\n    b: impl Fn(\n        u32,\n    ),\n) -> X\nwhere\n    T: Copy,\n") == "pub fn f(a: &mut Rc<T>, b: impl Fn(u32)) -> X where T: Copy"
     assert api_differences(twice_only) == ["`ginga`: missing [], extra [], listed twice ['Trace']"], api_differences(twice_only)
+
+    unnamed = unnamed_items()
+    if unnamed:
+        sys.exit(f"No ABOUT_PAGE line but {API_PAGE}'s names these root items; name each in the line of the page that shows it: {unnamed}")
 
     pitch, notes = about()
     index = [f"# ginga\n\n> {pitch}\n"] + [f"- {note}" for note in notes]

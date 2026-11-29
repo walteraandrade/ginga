@@ -442,28 +442,54 @@ impl<E: Styled + IntoElement + 'static> Element for Dragged<E> {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{
+        Context, Modifiers, MouseButton, ParentElement, Render, Styled, TestAppContext, div,
+    };
 
     use super::*;
 
-    /// What the window's move and release listeners call while nothing holds
-    /// the element: they change nothing, and read no clock.
-    ///
-    /// It stands in for a window test, which cannot see this: a window's
-    /// first frame already starts the element's clock. So it calls the
-    /// state's `move_to` and `release` straight, and tells a read by the
-    /// clock's `epoch`, which is how `Clock` works today and no contract.
+    /// A card that only waits to be dragged.
+    struct Idle {
+        card: DragState,
+    }
+
+    impl Render for Idle {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(div().size(px(100.)).draggable(&self.card, Drag::new()))
+        }
+    }
+
+    /// An idle draggable, drawn in a window, with the pointer moving over it
+    /// and let go: it is drawn where it rests and reads no clock. The clock
+    /// starts when something moves it, at a press or a throw. A read is told
+    /// by the clock's `epoch`, which is how `Clock` works today and no contract.
     #[gpui::test]
-    fn moved_or_released_while_not_held_the_state_reads_no_clock(cx: &mut TestAppContext) {
-        let state = DragState::default();
-        let drag = Drag::new();
-        cx.update(|cx| {
-            assert!(!state.move_to(point(px(40.), px(30.)), &drag, cx));
-            assert!(!state.release(&drag, cx));
+    fn an_idle_draggable_drawn_and_moved_over_reads_no_clock(cx: &mut TestAppContext) {
+        let card = DragState::at(point(px(10.), px(20.)));
+        let (_, cx) = cx.add_window_view({
+            let card = card.clone();
+            move |_, _| Idle { card }
         });
+        cx.run_until_parked();
+        cx.simulate_mouse_move(point(px(40.), px(30.)), None, Modifiers::none());
+        cx.simulate_mouse_move(point(px(300.), px(200.)), None, Modifiers::none());
+        cx.simulate_mouse_up(
+            point(px(300.), px(200.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.update(Window::simulate_next_frame);
+        cx.run_until_parked();
+        assert_eq!(
+            card.offset(),
+            point(px(10.), px(20.)),
+            "drawn where it rests"
+        );
         assert!(
-            state.0.borrow().clock.epoch.is_none(),
-            "the clock starts at the element's first frame, not at a move"
+            card.0.borrow().clock.epoch.is_none(),
+            "an idle element's frames, moves and releases read no clock"
         );
     }
 }

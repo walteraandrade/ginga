@@ -106,6 +106,9 @@ assert!(b.moving()); // ask for another frame
 In a GPUI list of rows of one height, a row's place is its index times the height, known before layout. Each row is drawn `offset` away from it:
 
 ```rust,ignore
+use ginga_gpui::Spring;
+use gpui::{ParentElement, Styled, div, px};
+
 const ROW: f32 = 40.;
 
 // `rows` is a `ginga_gpui::PresenceList`: it reads the frame's clock, asks

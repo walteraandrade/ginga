@@ -71,13 +71,17 @@ assert_eq!(fade.sample(at(-0.04)).value, 0.0); // past the start: held there
 A child's place is a number you give, so the order is yours. Backward on the way back:
 
 ```rust,ignore
-row.follows(&self.menu, if open { n } else { last - n })
+use ginga_gpui::{LookExt, Spring};
+use gpui::div;
+
+// `row` is child `n`'s look, as in A parent and its children, and `last` the last child's `n`.
+div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, if open { n } else { last - n })
 ```
 
 Or out from the middle:
 
 ```rust,ignore
-row.follows(&self.menu, n.abs_diff(mid))
+div().look(("row", n), row, Spring::SNAPPY).follows(&self.menu, n.abs_diff(mid))
 ```
 
 ## From the scroll position
@@ -85,6 +89,9 @@ row.follows(&self.menu, n.abs_diff(mid))
 A value from the scroll position is a `Map` of where the scroll is. A scroll that glides is a `Motion` written into the `ScrollHandle` until it settles, and given up when the user scrolls.
 
 ```rust,ignore
+use ginga_gpui::{Map, Motion, Spring};
+use gpui::{InteractiveElement, point, px};
+
 let (offset, max) = (self.scroll.offset(), self.scroll.max_offset());
 let progress = (-offset.y / max.y.max(px(1.))).clamp(0., 1.);
 // `self.header` is a `Map::new(0., 1., 64., 40.)?.clamped()`, built once in `new`.
@@ -101,7 +108,7 @@ if let Some(glide) = &mut self.glide {
     }
 }
 // and on the scroll area, the user's own scroll gives it up:
-.on_scroll_wheel(cx.listener(|this, _, _, _| this.glide = None))
+.on_scroll(cx.listener(|this, _, _, _| this.glide = None))
 ```
 
 ## An icon that turns
@@ -109,6 +116,10 @@ if let Some(glide) = &mut self.glide {
 A `div` cannot rotate, but an `svg` can: give its transformation a motion. The gallery's turn page does this.
 
 ```rust,ignore
+use std::f32::consts::TAU;
+use ginga_gpui::Spring;
+use gpui::{Styled, Transformation, px, radians, rgb, svg};
+
 let turned = self.turned.toward(if open { 0.25 } else { 0. }, Spring::SNAPPY, window, cx);
 svg()
     .path("icons/chevron.svg") // from the app's `AssetSource`

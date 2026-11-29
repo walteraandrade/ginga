@@ -72,7 +72,10 @@ pub trait Animatable: Copy {
 
     /// Whether `self`, given as a target, is the target `goal` already is,
     /// with `goal_channels` its channels: a motion changes course only when
-    /// it is not. Two values with the same channels are the same target.
+    /// it is not. It answers `true` exactly when `self`'s channels equal
+    /// `goal_channels`: a cheaper check can only short-cut the `true` case,
+    /// and a `false` for equal channels would restart a motion on its way,
+    /// as a `true` for others would keep it on its old target.
     ///
     /// Not part of the API: a type whose own comparison is cheaper than its
     /// channels, as a [`Color`](crate::Color)'s is, answers with it first.

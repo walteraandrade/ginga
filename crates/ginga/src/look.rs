@@ -567,6 +567,8 @@ macro_rules! values {
             /// When the last value the target names is settled, read from each
             /// value's motion: what `settles` keeps, worked out again.
             fn last_settle(&self) -> Option<Duration> {
+                // `None` sorts below every time, as `max` wants: a value that
+                // was only placed does not move.
                 let mut settles = None;
                 $(if self.target.$field.is_some() {
                     settles = settles.max(self.$field.settles_at());
@@ -606,8 +608,8 @@ macro_rules! values {
                 );
                 let target = self.target;
                 // Past the end every value is settled, on its motion's own
-                // target. `None` sorts below every time, as `max` wants: no
-                // value moves then.
+                // target. `None` means every value the target names was only
+                // placed, so each is on its target already.
                 let mut settled = true;
                 let look = if self.settles.is_none_or(|end| now >= end) {
                     Look {

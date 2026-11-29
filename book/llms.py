@@ -129,11 +129,12 @@ def use_leaves(tree):
             if token == "*":
                 sys.exit(f"`pub use {tree}` brings in a glob: name each item, so the API page can be checked")
             pos += 1
-            name = path[-1] if token == "self" else token
-            path = path if token == "self" else path + [token]
-            if pos < len(tokens) and tokens[pos] == "::":
+            if pos < len(tokens) and tokens[pos] == "::":  # `self`, `crate` and `super` heading a path too
+                path.append(token)
                 pos += 1
                 continue
+            name = path[-1] if token == "self" else token
+            path = path if token == "self" else path + [token]
             if pos < len(tokens) and tokens[pos] == "as":
                 name = tokens[pos + 1]
                 pos += 2

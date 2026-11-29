@@ -307,6 +307,11 @@ impl<K: PartialEq, T> PresenceList<K, T> {
     /// Makes the list hold `items`, in that order. A list with nothing on its
     /// way out, given what it already holds, only takes the new contents and
     /// allocates nothing.
+    ///
+    /// Keys are compared a number of times linear in the length while the
+    /// order is kept, with keys added or taken anywhere; a reorder that moves
+    /// keys back, or keys missing from `items` (those still leaving too, on
+    /// each sync until they are gone), can cost comparisons quadratic in it.
     pub fn sync(&mut self, items: impl IntoIterator<Item = (K, T)>, in_out: InOut, now: Duration) {
         self.sweep(now);
         let mut items = items.into_iter();

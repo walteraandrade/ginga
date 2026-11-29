@@ -810,8 +810,9 @@ impl<E: Styled + IntoElement + 'static> Element for Looked<E> {
     }
 }
 
-/// Listens to the pointer for an element's hover and pressed looks. After
-/// each change it draws again the view that drew the element, and no other.
+/// Listens to the pointer for an element's hover and pressed looks. After a
+/// change of hovered or pressed it draws again the view that drew the
+/// element, and no other.
 /// It stops nothing, so the element's own handlers run as they would; a
 /// child that stops a press keeps it from the element. It does not read
 /// `default_prevented`: GPUI's own focus handling marks every press on a

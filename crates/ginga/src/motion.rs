@@ -1165,56 +1165,92 @@ ms           value
         assert_eq!(motion.sample(ms(50)).value, 5.0);
     }
 
-    /// Every value and speed of `motion` from `from`, a frame of 16 ms
-    /// apart, to the bit: the place as drawn, then as read with its speed.
-    fn bits(motion: &Motion<(f32, f32, f32, f32)>, from: u64, frames: u64) -> Vec<u32> {
-        let mut bits = Vec::new();
+    type Four = (f32, f32, f32, f32);
+
+    /// Holds `motion` to `want`, the place and the speed each frame should
+    /// have, to the bit, for `frames` frames 16 ms apart from `from`, while it
+    /// moves; once settled, it must be on its target. A difference names the
+    /// first frame and channel that differ, and both values.
+    fn same_bits(
+        name: &str,
+        motion: &Motion<Four>,
+        from: u64,
+        frames: u64,
+        want: impl Fn(Duration, usize) -> (f32, f32),
+    ) {
+        let mut moving = 0;
         for frame in 0..frames {
             let now = ms(from + frame * 16);
-            let (a, b, c, d) = motion.sample(now).value;
-            bits.extend([a, b, c, d].map(f32::to_bits));
-            bits.extend(motion.velocity(now).map(f32::to_bits));
+            let sample = motion.sample(now);
+            let (a, b, c, d) = sample.value;
+            if sample.settled {
+                assert_eq!(sample.value, motion.target(), "{name} at {now:?}");
+                continue;
+            }
+            moving += 1;
+            let speeds = motion.velocity(now);
+            for (channel, (place, speed)) in [a, b, c, d].into_iter().zip(speeds).enumerate() {
+                let (place_wanted, speed_wanted) = want(now, channel);
+                assert_eq!(
+                    (place.to_bits(), speed.to_bits()),
+                    (place_wanted.to_bits(), speed_wanted.to_bits()),
+                    "{name} at {now:?}, channel {channel}: place {place} and speed {speed}, \
+                     not {place_wanted} and {speed_wanted}"
+                );
+            }
         }
-        bits
+        assert!(moving > 20, "{name} moved for {moving} frames only");
     }
 
-    /// FNV-1a over the bits, so a test can pin many values in one number.
-    fn fingerprint(bits: &[u32]) -> u64 {
-        bits.iter().fold(0xcbf2_9ce4_8422_2325, |hash, word| {
-            (hash ^ u64::from(*word)).wrapping_mul(0x0100_0000_01b3)
-        })
+    fn channels(value: Four) -> [f32; 4] {
+        [value.0, value.1, value.2, value.3]
     }
 
     #[test]
-    fn every_kind_of_spring_gives_the_same_values_to_the_bit() {
-        // Taken before the spring kept its shape from the change of course:
-        // that change must not move a single bit.
+    fn every_kind_of_spring_gives_the_values_of_its_unfolded_closed_form() {
+        // The spring keeps its shape and a coefficient from the change of
+        // course: that must not move a single bit from working each frame out
+        // from the spring alone, on whatever machine the test runs.
+        let over = Spring::SMOOTH.bounce(-0.5).unwrap();
         let springs = [
-            ("critical", Spring::SNAPPY, 0x7ca1_9821_7ef3_6ce8),
-            ("bouncy", Spring::BOUNCY, 0x61e2_8166_1b2b_afef),
-            (
-                "over-damped",
-                Spring::SMOOTH.bounce(-0.5).unwrap(),
-                0x34b5_bbe4_c4da_97ba,
-            ),
+            ("critical", Spring::SNAPPY),
+            ("bouncy", Spring::BOUNCY),
+            ("over-damped", over),
         ];
-        for (name, spring, want) in springs {
+        let (first, then) = ((300.0, 80.0, 12.0, 0.0), (-40.0, 200.0, 12.0, 0.5));
+        for (name, spring) in springs {
             let mut motion = Motion::at((0.0, 0.0, 0.0, 1.0));
-            motion.set_target((300.0, 80.0, 12.0, 0.0), spring, ms(0));
+            motion.set_target(first, spring, ms(0));
             // Change course mid-way, so each channel is released with a speed.
-            motion.set_target((-40.0, 200.0, 12.0, 0.5), spring, ms(96));
-            let got = fingerprint(&bits(&motion, 96, 80));
-            assert_eq!(got, want, "{name}: {got:#x}");
+            motion.set_target(then, spring, ms(96));
+            let released = |channel: usize| {
+                let (from, to) = (
+                    channels((0.0, 0.0, 0.0, 1.0))[channel],
+                    channels(first)[channel],
+                );
+                let (left, speed) = spring.unfolded(ms(96).as_secs_f32(), from - to, 0.0);
+                (to + left - channels(then)[channel], speed)
+            };
+            same_bits(name, &motion, 96, 80, |now, channel| {
+                let (offset, speed) = released(channel);
+                let seconds = now.saturating_sub(ms(96)).as_secs_f32();
+                let (left, moving) = spring.unfolded(seconds, offset, speed);
+                (channels(then)[channel] + left, moving)
+            });
         }
     }
 
     #[test]
-    fn a_coast_gives_the_same_values_to_the_bit() {
-        // Taken before a coast kept only its rate, not its spring.
+    fn a_coast_gives_the_values_of_its_closed_form() {
+        let speeds = (3000.0, -2000.0, 1000.0, 0.5);
         let mut motion = Motion::at((0.0, 0.0, 0.0, 0.0));
-        motion.coast((3000.0, -2000.0, 1000.0, 0.5), Coast::SLOW, ms(0));
-        let got = fingerprint(&bits(&motion, 0, 120));
-        assert_eq!(got, 0x1897_95fd_4eae_02cf, "{got:#x}");
+        motion.coast(speeds, Coast::SLOW, ms(0));
+        let rest = channels(motion.target());
+        same_bits("coast", &motion, 0, 120, |now, channel| {
+            let (rate, speed) = (Coast::SLOW.rate, channels(speeds)[channel]);
+            let decay = (-rate * now.as_secs_f32()).exp();
+            (rest[channel] - speed / rate * decay, speed * decay)
+        });
     }
 
     #[test]

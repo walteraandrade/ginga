@@ -209,6 +209,42 @@ impl Spring {
         Self { delay, ..self }
     }
 
+    /// The distance to the target and the velocity `seconds` after a channel
+    /// was released `offset` away from it at `velocity`, worked out as a frame
+    /// did before a motion kept the spring's shape: every constant from the
+    /// spring, every time. Tests hold a motion to it, bit for bit, on the
+    /// machine they run on.
+    #[cfg(test)]
+    pub(crate) fn unfolded(self, seconds: f32, offset: f32, velocity: f32) -> (f32, f32) {
+        let (w, z, t) = (self.omega, self.zeta, seconds);
+        if (z - 1.0).abs() < CRITICAL_BAND {
+            let decay = (-w * t).exp();
+            let b = velocity + w * offset;
+            let reach = offset + b * t;
+            (reach * decay, (b - w * reach) * decay)
+        } else if z < 1.0 {
+            let wd = w * (1.0 - z * z).sqrt();
+            let (sin, cos) = (wd * t).sin_cos();
+            let zw = z * w;
+            let decay = (-z * w * t).exp();
+            let b = (velocity + zw * offset) / wd;
+            (
+                decay * (offset * cos + b * sin),
+                decay * ((b * wd - zw * offset) * cos - (offset * wd + zw * b) * sin),
+            )
+        } else {
+            let root = w * (z * z - 1.0).sqrt();
+            let (slow, fast) = overdamped_roots(w, z, root);
+            let (slow_decay, fast_decay) = ((slow * t).exp(), (fast * t).exp());
+            let c1 = (velocity - fast * offset) / (slow - fast);
+            let c2 = offset - c1;
+            (
+                c1 * slow_decay + c2 * fast_decay,
+                c1 * slow * slow_decay + c2 * fast * fast_decay,
+            )
+        }
+    }
+
     pub(crate) fn is_instant(self) -> bool {
         !self.omega.is_finite()
     }

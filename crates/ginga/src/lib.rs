@@ -23,6 +23,12 @@
 //!
 //! To check a motion without a screen, print a [`Trace`].
 //!
+//! The book at <https://walteraandrade.github.io/ginga/> shows the whole API,
+//! with recipes. For language models,
+//! [`llms.txt`](https://walteraandrade.github.io/ginga/llms.txt) lists every
+//! page, and [`llms-full.txt`](https://walteraandrade.github.io/ginga/llms-full.txt)
+//! is the whole book as one Markdown file.
+//!
 //! ```
 //! use std::time::Duration;
 //! use ginga::{Motion, Spring, Trace};

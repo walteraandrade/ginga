@@ -27,6 +27,12 @@
 //! once the transition's delay, if it has one, is over. Looks and `present`
 //! keep their fades then; a bare motion does not know it is a fade.
 //!
+//! The book at <https://walteraandrade.github.io/ginga/> shows the whole API,
+//! with recipes. For language models,
+//! [`llms.txt`](https://walteraandrade.github.io/ginga/llms.txt) lists every
+//! page, and [`llms-full.txt`](https://walteraandrade.github.io/ginga/llms-full.txt)
+//! is the whole book as one Markdown file.
+//!
 //! # Which GPUI
 //!
 //! This crate pins one GPUI, `gpui-pre =0.3.12`, and an app must use the

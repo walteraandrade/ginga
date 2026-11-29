@@ -3,7 +3,7 @@
 //! Keep a [`Motion`] in your view, next to the state it animates, and call
 //! [`Motion::toward`] while rendering:
 //!
-//! ```ignore
+//! ```
 //! use ginga_gpui::Spring;
 //! use gpui::{Context, IntoElement, Pixels, Render, Styled, Window, div, px};
 //!
@@ -236,15 +236,24 @@ impl Animate for Bounds<Pixels> {
 /// Use it when the motion lives in code that knows nothing about GPUI: that
 /// code takes the time as an argument, and the view supplies it.
 ///
-/// ```ignore
+/// ```
+/// # use ginga_gpui::{Clock, ginga};
+/// # use gpui::{Context, IntoElement, Render, Window, div};
 /// use ginga_gpui::{Spring, unless_reduced};
 ///
+/// # struct Caret { clock: Clock, caret: ginga::Motion<f32> }
+/// # impl Render for Caret {
+/// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+/// # let place = 12.;
 /// // `self.caret` is a `ginga::Motion<f32>` that the other code keeps.
 /// let now = self.clock.now(cx);
 /// let sample = self.caret.toward(place, unless_reduced(Spring::SNAPPY, cx), now);
 /// if !sample.settled {
 ///     window.request_animation_frame();
 /// }
+/// # div()
+/// # }
+/// # }
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Clock {
@@ -297,12 +306,20 @@ pub fn unless_reduced(transition: impl Into<Transition>, cx: &App) -> Transition
 /// ([`Sequence::for_reduced_motion`]): each step waits only for its own
 /// delay, then a value is at its target at once and a look keeps its fades.
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Clock, Easing, Look, LookMotion, Spring, Transitions, Tween, ginga};
+/// # use gpui::Context;
+/// # struct Entrance { clock: Clock, card: LookMotion, count: ginga::Motion<f32> }
+/// # impl Entrance {
+/// # fn play(&mut self, cx: &mut Context<Self>) {
 /// // On a click, with the view's clock and its engine motions:
 /// let ms = Duration::from_millis;
 /// let mut entrance = ginga_gpui::sequence(self.clock.now(cx), cx);
 /// entrance.then(&mut self.card, Look::new().opacity(1.), Transitions::new().all(Spring::SNAPPY));
 /// entrance.then(&mut self.count, 10., Tween::new(ms(200), Easing::Out));
+/// # }
+/// # }
 /// ```
 #[must_use]
 pub fn sequence(now: Duration, cx: &App) -> Sequence {
@@ -383,17 +400,34 @@ impl<T: Animate> Motion<T> {
 
 /// Something a view shows and hides, and keeps to draw while it leaves.
 ///
-/// ```ignore
+/// ```
+/// # use ginga_gpui::{Phase, Presence, Spring};
+/// # use gpui::{Context, Div, IntoElement, ParentElement, Render, Styled, Window, div};
+/// # struct Toast;
+/// # impl Toast { fn new(_: &str) -> Self { Toast } }
+/// # fn draw(_: &Toast, _leaving: bool) -> Div { div() }
+/// # struct Page { toast: Presence<Toast> }
+/// # impl Page {
+/// # fn save(&mut self, cx: &mut Context<Self>) {
+/// # let (enter, exit) = (Spring::SNAPPY, Spring::SNAPPY);
 /// // When something happens:
 /// self.toast.show(Toast::new("Saved"), enter, cx);
 /// // Later:
 /// self.toast.hide(exit, cx);
+/// # }
+/// # }
+/// # impl Render for Page {
+/// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+/// # let mut page = div();
 ///
 /// // While rendering:
 /// if let Some(drawn) = self.toast.frame(window, cx) {
 ///     let leaving = drawn.phase() == Phase::Exiting;
-///     draw(drawn.content()).opacity(drawn.progress())
+///     page = page.child(draw(drawn.content(), leaving).opacity(drawn.progress()));
 /// }
+/// # page
+/// # }
+/// # }
 /// ```
 ///
 /// `show` and `hide` move at once under reduced motion,
@@ -671,7 +705,16 @@ impl<'a, T> Drawn<'a, T> {
 /// function drives ask for frames of the island, so the island and the views
 /// above it render again on each frame, and the cached views beside it don't.
 ///
-/// ```ignore
+/// ```
+/// # use ginga_gpui::{Island, Motion, Spring};
+/// # use gpui::{AppContext, Context, Entity, IntoElement, ParentElement, Pixels, Render, StyleRefinement, Styled, Window, div, px};
+/// # struct Document;
+/// # impl Render for Document {
+/// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() }
+/// # }
+/// # struct Page { document: Entity<Document> }
+/// # impl Render for Page {
+/// # fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 /// struct Dot {
 ///     x: ginga_gpui::Motion<Pixels>,
 ///     target: Pixels,
@@ -689,6 +732,8 @@ impl<'a, T> Drawn<'a, T> {
 ///     .relative()
 ///     .child(self.document.clone().cached(StyleRefinement::default().size_full()))
 ///     .child(dot.clone())
+/// # }
+/// # }
 /// ```
 pub struct Island<S> {
     state: S,

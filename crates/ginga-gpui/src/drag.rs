@@ -14,11 +14,14 @@ use crate::{Animate, Clock, InPixels, reduced};
 /// How an element is dragged: along which axis, inside which limits, onto
 /// which snap points, and how it coasts when it is let go.
 ///
-/// ```ignore
+/// ```
+/// # use ginga_gpui::Drag;
+/// # use gpui::{Axis, point, px};
 /// // A knob along a 200 px track, that springs back inside it:
-/// Drag::new().along(Axis::Horizontal).within(point(px(0.), px(0.)), point(px(200.), px(0.)))
+/// let knob = Drag::new().along(Axis::Horizontal).within(point(px(0.), px(0.)), point(px(200.), px(0.)));
 /// // A card that comes to rest on one of three places:
-/// Drag::new().snap_to([point(px(0.), px(0.)), point(px(240.), px(0.)), point(px(480.), px(0.))])
+/// let card = Drag::new().snap_to([point(px(0.), px(0.)), point(px(240.), px(0.)), point(px(480.), px(0.))]);
+/// # let _ = (knob, card);
 /// ```
 #[derive(Debug, Clone)]
 pub struct Drag {
@@ -288,8 +291,15 @@ pub trait DragExt: Styled + IntoElement + 'static {
     /// The pointer can drag the element, which is kept in `state` and moves
     /// as `drag` says.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{Drag, DragExt, DragState};
+    /// # use gpui::{Context, IntoElement, Render, Styled, Window, div, px, rgb};
+    /// # struct Board { card: DragState }
+    /// # impl Render for Board {
+    /// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
     /// div().size(px(120.)).bg(rgb(0x3b6ef5)).draggable(&self.card, Drag::new())
+    /// # }
+    /// # }
     /// ```
     fn draggable(self, state: &DragState, drag: Drag) -> Dragged<Self> {
         Dragged {

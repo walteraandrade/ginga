@@ -30,11 +30,20 @@ pub trait CoverExt {
     /// engine's [`ginga::Presence`] hands out, there is nothing to cover
     /// then: take the focus away where you hide it.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{CoverExt, Presence};
+    /// # use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div};
+    /// # struct Page { panel: Presence<&'static str> }
+    /// # impl Render for Page {
+    /// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// # let mut page = div();
     /// if let Some(drawn) = self.panel.frame(window, cx) {
     ///     let panel = div().child(*drawn.content()).opacity(drawn.progress());
     ///     page = page.child(drawn.cover(panel));
     /// }
+    /// # page
+    /// # }
+    /// # }
     /// ```
     fn cover<E: Coverable>(&self, element: E) -> Covered<E>;
 }

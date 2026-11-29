@@ -7,9 +7,20 @@ use crate::{Clock, InOut, ShownItem, Transition, unless_reduced};
 /// A list with keys whose items come and go, owned by a view: the engine's
 /// [`ginga::PresenceList`], read on the frame's clock.
 ///
-/// ```ignore
+/// ```
+/// # use std::time::Duration;
+/// # use ginga_gpui::{Easing, InOut, PresenceList, Tween};
+/// # use gpui::{Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px};
+/// # struct List { rows: PresenceList<u32, SharedString> }
+/// # impl List {
+/// # fn change(&mut self, items: Vec<(u32, SharedString)>, cx: &mut Context<Self>) {
+/// # let fade = Tween::new(Duration::from_millis(150), Easing::Out);
 /// // When the list changes:
 /// self.rows.sync(items, InOut::new(fade, fade), cx);
+/// # }
+/// # }
+/// # impl Render for List {
+/// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 ///
 /// // While rendering:
 /// let rows: Vec<_> = self
@@ -17,6 +28,9 @@ use crate::{Clock, InOut, ShownItem, Transition, unless_reduced};
 ///     .frame(window, cx)
 ///     .map(|row| div().h(px(40. * row.progress)).child(row.content.clone()))
 ///     .collect();
+/// # div().children(rows)
+/// # }
+/// # }
 /// ```
 ///
 /// [`frame`](Self::frame) asks GPUI for another frame while any item arrives,

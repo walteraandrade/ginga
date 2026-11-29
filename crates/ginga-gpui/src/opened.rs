@@ -39,12 +39,19 @@ pub trait OpenExt: Styled + IntoElement + 'static {
     ///
     /// The progress comes from whatever moves it: a presence's, a motion's.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{OpenExt, Presence};
+    /// # use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div};
+    /// # struct Faq { details: Presence<&'static str> }
+    /// # impl Render for Faq {
+    /// # fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     /// // `details` is a `ginga_gpui::Presence`: shown, it opens; hidden, it closes.
     /// let open = self.details.frame(window, cx).map(|drawn| (drawn.progress(), *drawn.content()));
     /// div().children(open.map(|(progress, text)| {
     ///     div().p_2().child(text).opened("details", progress)
     /// }))
+    /// # }
+    /// # }
     /// ```
     fn opened(self, id: impl Into<ElementId>, progress: f32) -> Opened<Self> {
         Opened {
@@ -96,10 +103,17 @@ impl<E> Opened<E> {
     /// is above or below the box is cut while it glides. Under reduced
     /// motion the new height is taken after the transition's delay, at once.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{OpenExt, Spring};
+    /// # use gpui::{Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div};
+    /// # struct Toast { message: SharedString }
+    /// # impl Render for Toast {
+    /// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
     /// div().p_2().child(self.message.clone())
     ///     .opened("toast", 1.)
     ///     .height_glides(Spring::SNAPPY)
+    /// # }
+    /// # }
     /// ```
     pub fn height_glides(mut self, transition: impl Into<Transition>) -> Self {
         self.glide = Some(transition.into());

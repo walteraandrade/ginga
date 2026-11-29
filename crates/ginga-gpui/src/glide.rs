@@ -29,11 +29,19 @@ pub trait GlideExt: IntoElement + 'static {
     /// an id, or put the key in every id inside it, such as
     /// `("card", item.id)`.
     ///
-    /// ```ignore
+    /// ```
+    /// # use ginga_gpui::{GlideExt, Spring};
+    /// # use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
+    /// # struct Card { id: u64 }
+    /// # struct Cards { cards: Vec<Card> }
+    /// # impl Render for Cards {
+    /// # fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
     /// // Cards in a wrapping row: one that is added or removed reflows the others.
     /// div().flex().flex_wrap().children(self.cards.iter().map(|card| {
     ///     div().w(px(120.)).h(px(80.)).glides(("card", card.id), Spring::SNAPPY)
     /// }))
+    /// # }
+    /// # }
     /// ```
     fn glides(self, id: impl Into<ElementId>, transition: impl Into<Transition>) -> Glides<Self> {
         Glides {

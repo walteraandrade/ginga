@@ -344,8 +344,14 @@ impl<T: Animatable> Motion<T> {
     /// ignored, as by [`set_target`](Self::set_target): the motion keeps its
     /// course.
     pub fn jump_to(&mut self, value: T) {
-        if all_finite(&value.to_channels()) {
-            *self = Self::at(value);
+        // `at`'s check of `PRECISION` has run already: this motion exists.
+        let target = value.to_channels();
+        if all_finite(&target) {
+            *self = Self {
+                goal: value,
+                target,
+                drive: Drive::Rest { ended: None },
+            };
         }
     }
 

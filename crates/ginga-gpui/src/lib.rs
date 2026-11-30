@@ -346,7 +346,8 @@ pub struct Motion<T: Animate> {
 }
 
 impl<T: Animate> Motion<T> {
-    /// A value at rest.
+    /// A value at rest. A channel that is not finite, such as `f32::NAN`, is
+    /// put at `0.0`, as by [`ginga::Motion::at`].
     #[must_use]
     pub fn at(value: T) -> Self {
         Self {
@@ -377,7 +378,9 @@ impl<T: Animate> Motion<T> {
         T::from_repr(sample.value)
     }
 
-    /// Puts the value at `value`, at rest, with no motion.
+    /// Puts the value at `value`, at rest, with no motion. A value with a
+    /// channel that is not finite, such as `f32::NAN`, is ignored, as by
+    /// [`ginga::Motion::jump_to`]: the motion keeps its course.
     pub fn jump_to(&mut self, value: T) {
         self.motion.jump_to(value.to_repr());
     }

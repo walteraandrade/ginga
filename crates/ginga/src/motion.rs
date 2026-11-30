@@ -109,6 +109,10 @@ impl<T: Animatable> Motion<T> {
     /// Every motion starts here, so this is where a type's
     /// [`PRECISION`](Animatable::PRECISION) is checked: one that is not a
     /// finite number more than zero does not build.
+    ///
+    /// A channel of `value` that is not finite, such as `f32::NAN`, is put at
+    /// `0.0`, as a speed that is not finite is: there is no value that far,
+    /// and no earlier one to keep.
     #[must_use]
     pub fn at(value: T) -> Self {
         const {
@@ -118,9 +122,16 @@ impl<T: Animatable> Motion<T> {
                  use 0.001 for values in 0..=1, or 0.1 for pixels"
             );
         }
+        let channels = value.to_channels();
+        let (goal, target) = if all_finite(&channels) {
+            (value, channels)
+        } else {
+            let channels = finite(channels);
+            (T::from_channels(channels), channels)
+        };
         Self {
-            goal: value,
-            target: value.to_channels(),
+            goal,
+            target,
             drive: Drive::Rest { ended: None },
         }
     }
@@ -328,8 +339,14 @@ impl<T: Animatable> Motion<T> {
     }
 
     /// Puts the value at `value`, at rest, with no motion.
+    ///
+    /// A value with a channel that is not finite, such as `f32::NAN`, is
+    /// ignored, as by [`set_target`](Self::set_target): the motion keeps its
+    /// course.
     pub fn jump_to(&mut self, value: T) {
-        *self = Self::at(value);
+        if all_finite(&value.to_channels()) {
+            *self = Self::at(value);
+        }
     }
 
     /// The value at `now`. It never changes the motion, so any number of
@@ -1059,6 +1076,52 @@ ms           value
             assert_eq!(motion.settles_at(), Some(ms(100)));
             assert!(!ended.check(motion.settles_at(), now));
         }
+    }
+
+    #[test]
+    fn a_motion_put_at_a_value_that_is_not_finite_is_at_zero() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut motion = Motion::at(bad);
+            assert_eq!(
+                motion.sample(ms(0)),
+                Sample {
+                    value: 0.0,
+                    settled: true
+                }
+            );
+            motion.set_target(100.0, linear(100), ms(0));
+            assert_eq!(motion.sample(ms(50)).value, 50.0);
+            assert_eq!(motion.settles_at(), Some(ms(100)));
+        }
+        let corner = Motion::at((10.0, f32::NAN));
+        assert_eq!(
+            corner.sample(ms(0)),
+            Sample {
+                value: (10.0, 0.0),
+                settled: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_jump_to_a_value_that_is_not_finite_keeps_the_course() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut motion = Motion::at(0.0);
+            motion.set_target(100.0, linear(100), ms(0));
+            motion.jump_to(bad);
+            assert_eq!(motion.target(), 100.0);
+            assert_eq!(motion.sample(ms(50)).value, 50.0);
+            assert_eq!(
+                motion.sample(ms(100)),
+                Sample {
+                    value: 100.0,
+                    settled: true
+                }
+            );
+        }
+        let mut corner = Motion::at((0.0, 0.0));
+        corner.jump_to((10.0, f32::NAN));
+        assert_eq!(corner.target(), (0.0, 0.0));
     }
 
     #[test]

@@ -197,19 +197,6 @@ impl<V: 'static> Opened<V> {
     }
 }
 
-impl Opened {
-    /// Opens the box around the panel to `progress`, and draws it.
-    fn open_box(&self, progress: f32, cx: &mut TestAppContext) {
-        self.window
-            .update(cx, |panel, _, cx| {
-                panel.opened = Some(progress);
-                cx.notify();
-            })
-            .unwrap();
-        cx.run_until_parked();
-    }
-}
-
 impl<V: 'static> Opened<V> {
     fn row(&self, t: u64) -> String {
         let mut row = format!("{t:>4}");
@@ -233,6 +220,19 @@ impl<V: 'static> Opened<V> {
     fn schedule(&self, cx: &mut TestAppContext) -> String {
         self.set(Menu::Open, cx);
         self.table(300, cx)
+    }
+}
+
+impl Opened {
+    /// Opens the box around the panel to `progress`, and draws it.
+    fn open_box(&self, progress: f32, cx: &mut TestAppContext) {
+        self.window
+            .update(cx, |panel, _, cx| {
+                panel.opened = Some(progress);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
     }
 }
 
@@ -569,34 +569,52 @@ fn the_schedule_keeps_its_steps_when_its_clock_and_the_elements_differ(cx: &mut 
 }
 
 /// A panel whose rows are drawn only while it is open, each arriving from
-/// the closed look.
+/// the closed look; the panel and the rows are each drawn only once their
+/// flag is up.
 struct Mounted {
     menu: Variant<Menu>,
     widths: Widths,
+    panel_shown: bool,
+    rows_shown: bool,
+    /// The panel comes in from the closed look too.
+    panel_from: bool,
 }
 
 impl Render for Mounted {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let name = self.menu.name();
-        let rows = div().children((0..3u32).filter(|_| name == Menu::Open).map(|n| {
+        let shown = self.rows_shown && name == Menu::Open;
+        let rows = div().children((0..3u32).filter(|_| shown).map(|n| {
             measured(n as usize + 1, &self.widths)
                 .look(("row", n), width(name, 0.), glide())
                 .from(width(Menu::Closed, 0.))
                 .follows(&self.menu, n)
         }));
-        measured(0, &self.widths)
-            .look("panel", width(name, 0.), glide())
-            .leads(&self.menu)
-            .child(rows)
+        let panel = measured(0, &self.widths).look("panel", width(name, 0.), glide());
+        let panel = if self.panel_from {
+            panel.from(width(Menu::Closed, 0.))
+        } else {
+            panel
+        };
+        div().children(
+            self.panel_shown
+                .then(|| panel.leads(&self.menu).child(rows)),
+        )
     }
 }
 
-fn mounted(cx: &mut TestAppContext, name: Menu) -> Opened<Mounted> {
-    let menu = Variant::new(name).stagger(ms(50)).order(Order::ParentFirst);
+fn mounted(cx: &mut TestAppContext, name: Menu, order: Order) -> Opened<Mounted> {
+    let menu = Variant::new(name).stagger(ms(50)).order(order);
     let widths = Widths::default();
     let window = cx.open_window(size(px(400.), px(300.)), {
         let (menu, widths) = (menu.clone(), widths.clone());
-        move |_, _| Mounted { menu, widths }
+        move |_, _| Mounted {
+            menu,
+            widths,
+            panel_shown: true,
+            rows_shown: true,
+            panel_from: false,
+        }
     });
     cx.run_until_parked();
     Opened {
@@ -606,18 +624,78 @@ fn mounted(cx: &mut TestAppContext, name: Menu) -> Opened<Mounted> {
     }
 }
 
+impl Opened<Mounted> {
+    /// Changes what is drawn, and draws it.
+    fn draw(&self, change: impl FnOnce(&mut Mounted), cx: &mut TestAppContext) {
+        self.window
+            .update(cx, |view, _, cx| {
+                change(view);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+}
+
 #[gpui::test]
 fn rows_that_appear_with_the_change_follow_its_schedule(cx: &mut TestAppContext) {
-    let menu = mounted(cx, Menu::Closed);
+    let menu = mounted(cx, Menu::Closed, Order::ParentFirst);
     assert_eq!(menu.schedule(cx), ROWS_AFTER_THE_PANEL);
     assert_eq!(menu.after(16, cx), 0, "settled: no more frames");
+}
+
+#[gpui::test]
+fn a_panel_waits_for_rows_that_appear_with_the_change(cx: &mut TestAppContext) {
+    let menu = mounted(cx, Menu::Closed, Order::ChildrenFirst);
+    assert_eq!(menu.schedule(cx), THE_PANEL_AFTER_ITS_ROWS);
+}
+
+#[gpui::test]
+fn rows_that_appear_after_their_place_come_in_at_once(cx: &mut TestAppContext) {
+    let menu = mounted(cx, Menu::Closed, Order::ParentFirst);
+    menu.draw(|view| view.rows_shown = false, cx);
+    menu.set(Menu::Open, cx);
+    for _ in 0..20 {
+        menu.after(50, cx);
+    }
+    // A second after the change, every place has passed.
+    menu.draw(|view| view.rows_shown = true, cx);
+    assert_eq!(
+        menu.table(150, cx),
+        "  ms  panel  row0  row1  row2
+   0   100     0     0     0
+  50   100    50    50    50
+ 100   100   100   100   100
+ 150   100   100   100   100
+"
+    );
+}
+
+#[gpui::test]
+fn a_panel_that_appears_late_with_its_rows_plays_the_schedule_again(cx: &mut TestAppContext) {
+    let menu = mounted(cx, Menu::Closed, Order::ParentFirst);
+    menu.draw(|view| view.panel_shown = false, cx);
+    menu.set(Menu::Open, cx);
+    for _ in 0..20 {
+        menu.after(50, cx);
+    }
+    // Drawn a second after the change, the panel comes in from `.from` at
+    // once and tells the schedule when it ends: its rows follow it.
+    menu.draw(
+        |view| {
+            view.panel_shown = true;
+            view.panel_from = true;
+        },
+        cx,
+    );
+    assert_eq!(menu.table(300, cx), ROWS_AFTER_THE_PANEL);
 }
 
 #[gpui::test]
 fn rows_on_a_variant_that_never_changed_are_there_at_once(cx: &mut TestAppContext) {
     // Drawn open from the start, the rows come in from `.from` together,
     // with no place in a schedule that never ran.
-    let menu = mounted(cx, Menu::Open);
+    let menu = mounted(cx, Menu::Open, Order::ParentFirst);
     assert_eq!(
         menu.table(150, cx),
         "  ms  panel  row0  row1  row2

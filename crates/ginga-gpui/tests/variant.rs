@@ -144,8 +144,8 @@ impl Render for Panel {
     }
 }
 
-struct Opened {
-    window: WindowHandle<Panel>,
+struct Opened<V: 'static = Panel> {
+    window: WindowHandle<V>,
     menu: Variant<Menu>,
     widths: Widths,
 }
@@ -178,7 +178,7 @@ fn open(cx: &mut TestAppContext, order: Order, drawn: Drawn) -> Opened {
     }
 }
 
-impl Opened {
+impl<V: 'static> Opened<V> {
     /// Moves the clock by `millis` and delivers the next frame; returns how
     /// many frame requests it answered.
     fn after(&self, millis: u64, cx: &mut TestAppContext) -> usize {
@@ -195,7 +195,9 @@ impl Opened {
         cx.update(|cx| self.menu.set(name, cx));
         cx.run_until_parked();
     }
+}
 
+impl Opened {
     /// Opens the box around the panel to `progress`, and draws it.
     fn open_box(&self, progress: f32, cx: &mut TestAppContext) {
         self.window
@@ -206,7 +208,9 @@ impl Opened {
             .unwrap();
         cx.run_until_parked();
     }
+}
 
+impl<V: 'static> Opened<V> {
     fn row(&self, t: u64) -> String {
         let mut row = format!("{t:>4}");
         for w in *self.widths.borrow() {
@@ -562,4 +566,65 @@ fn the_schedule_keeps_its_steps_when_its_clock_and_the_elements_differ(cx: &mut 
     let panel_first = open(cx, Order::ParentFirst, Drawn::Inside);
     panel_first.after(1000, cx);
     assert_eq!(panel_first.schedule(cx), ROWS_AFTER_THE_PANEL);
+}
+
+/// A panel whose rows are drawn only while it is open, each arriving from
+/// the closed look.
+struct Mounted {
+    menu: Variant<Menu>,
+    widths: Widths,
+}
+
+impl Render for Mounted {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let name = self.menu.name();
+        let rows = div().children((0..3u32).filter(|_| name == Menu::Open).map(|n| {
+            measured(n as usize + 1, &self.widths)
+                .look(("row", n), width(name, 0.), glide())
+                .from(width(Menu::Closed, 0.))
+                .follows(&self.menu, n)
+        }));
+        measured(0, &self.widths)
+            .look("panel", width(name, 0.), glide())
+            .leads(&self.menu)
+            .child(rows)
+    }
+}
+
+fn mounted(cx: &mut TestAppContext, name: Menu) -> Opened<Mounted> {
+    let menu = Variant::new(name).stagger(ms(50)).order(Order::ParentFirst);
+    let widths = Widths::default();
+    let window = cx.open_window(size(px(400.), px(300.)), {
+        let (menu, widths) = (menu.clone(), widths.clone());
+        move |_, _| Mounted { menu, widths }
+    });
+    cx.run_until_parked();
+    Opened {
+        window,
+        menu,
+        widths,
+    }
+}
+
+#[gpui::test]
+fn rows_that_appear_with_the_change_follow_its_schedule(cx: &mut TestAppContext) {
+    let menu = mounted(cx, Menu::Closed);
+    assert_eq!(menu.schedule(cx), ROWS_AFTER_THE_PANEL);
+    assert_eq!(menu.after(16, cx), 0, "settled: no more frames");
+}
+
+#[gpui::test]
+fn rows_on_a_variant_that_never_changed_are_there_at_once(cx: &mut TestAppContext) {
+    // Drawn open from the start, the rows come in from `.from` together,
+    // with no place in a schedule that never ran.
+    let menu = mounted(cx, Menu::Open);
+    assert_eq!(
+        menu.table(150, cx),
+        "  ms  panel  row0  row1  row2
+   0   100     0     0     0
+  50   100    50    50    50
+ 100   100   100   100   100
+ 150   100   100   100   100
+"
+    );
 }

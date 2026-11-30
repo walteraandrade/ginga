@@ -692,7 +692,7 @@ fn a_panel_that_appears_late_with_its_rows_plays_the_schedule_again(cx: &mut Tes
 }
 
 #[gpui::test]
-fn rows_on_a_variant_that_never_changed_are_there_at_once(cx: &mut TestAppContext) {
+fn rows_on_a_variant_that_never_changed_come_in_together(cx: &mut TestAppContext) {
     // Drawn open from the start, the rows come in from `.from` together,
     // with no place in a schedule that never ran.
     let menu = mounted(cx, Menu::Open, Order::ParentFirst);

@@ -320,7 +320,9 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
     /// A child first drawn after the name changed, such as a row drawn only
     /// while a menu is open, that comes in from [`from`](Self::from) takes
     /// its place in that change's schedule. Once its place has passed, or on
-    /// a variant whose name never changed, it comes in at once.
+    /// a variant whose name never changed, it comes in at once; a parent
+    /// drawn with it that comes in from `from` too starts the schedule again
+    /// from now, as it does for its children.
     pub fn follows<N: Copy + PartialEq + 'static>(
         mut self,
         variant: &Variant<N>,
@@ -375,19 +377,15 @@ impl<E: Styled + IntoElement + 'static> Looked<E> {
             ),
             clock: Clock::default(),
             gestures: Rc::default(),
-            // An element that first appears with `.from`, on a variant whose
-            // name has changed, has not heard that change: its way in takes
-            // its place in the schedule. A place long passed has no delay, so
-            // one mounted later arrives at once; one on a variant that never
-            // changed has nothing to hear.
-            heard: self.variant.as_ref().map_or(0, |(schedule, _)| {
-                let changes = schedule.changes();
-                if self.from.is_some() {
-                    changes.saturating_sub(1)
-                } else {
-                    changes
-                }
-            }),
+            // A new element has not heard the variant's last change, so one
+            // that comes in from `.from` takes its place in that change's
+            // schedule: a place long passed has no delay. Without `.from`
+            // its look does not change, and nothing is scheduled. A variant
+            // that never changed has nothing to hear.
+            heard: self
+                .variant
+                .as_ref()
+                .map_or(0, |(schedule, _)| schedule.changes().saturating_sub(1)),
         });
         // A moment whose look is no longer given is forgotten, so it cannot
         // come back stale when the look is given again.

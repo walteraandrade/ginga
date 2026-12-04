@@ -58,7 +58,7 @@ ginga's memory, for agents and people: what earlier sessions decided and found, 
 - [[codebase/a-glide-on-an-element]]: where a gliding element's place comes from, so a scroll is not a move, and why a glide inside a glide does not move twice.
 - [[codebase/an-opened-element]]: how `.opened` lays out in a box at every progress and measures its own height a frame behind.
 - [[codebase/must-use-on-results-and-elements]]: which values warn when dropped, why a builder returning an element has no `#[must_use]` of its own, and the test that keeps each.
-- [[codebase/matching-keys-in-a-presence-list]]: how `sync` matches old and new keys with `PartialEq` alone, in comparisons linear in the length, and which changes stay quadratic.
+- [[codebase/matching-keys-in-a-presence-list]]: how `sync` matches old and new keys with `PartialEq` alone, in comparisons linear in the length, searching both ways from the last match, and which changes stay quadratic.
 - [[codebase/a-frame-reads-each-motion-once]]: why letting go asks `has_settled` and not a sample, why a sweep reads no position when nothing was let go, why its closure is `#[inline(always)]`, and how a test counts reads (#105).
 
 ## Measurements

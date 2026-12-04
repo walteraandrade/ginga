@@ -361,6 +361,39 @@ fn list_sync_reversed() -> Case {
     }
 }
 
+/// A list of 1,000 rows filtered to every other one, then synced to that
+/// half again while the other half leaves, then given back all its rows: one
+/// frame. The second sync is what an app that syncs every frame pays on each
+/// frame of a way out: every key still leaving searches all the items in
+/// vain, the costly case that stays quadratic.
+fn list_sync_half_leaving() -> Case {
+    let fade = Tween::new(Duration::from_millis(100), Easing::Linear);
+    let in_out = InOut::new(fade, fade);
+    let mut rows: PresenceList<u32, ()> = PresenceList::new();
+    rows.sync((1..=1_000).map(|key| (key, ())), in_out, Duration::ZERO);
+    let mut clock = Duration::ZERO;
+    Case {
+        name: "list of 1,000 rows, sync to half",
+        frames: None,
+        moving: Some(round_of(
+            SYNC_FRAMES,
+            frames_from(Duration::ZERO, 60),
+            move |now| {
+                black_box(now);
+                let rows = black_box(&mut rows);
+                for _ in 0..2 {
+                    clock += Duration::from_millis(1);
+                    rows.sync((1..=1_000).step_by(2).map(|key| (key, ())), in_out, clock);
+                }
+                clock += Duration::from_millis(1);
+                rows.sync((1..=1_000).map(|key| (key, ())), in_out, clock);
+            },
+        )),
+        settled: None,
+        allocates: true,
+    }
+}
+
 /// Three steps of a sequence set on three motions, as an app does when a
 /// sequence starts: the cost is at the start. The frames after it are the
 /// tweens' own, timed above.
@@ -502,6 +535,7 @@ fn cases() -> Vec<Case> {
         list_frame(),
         list_sync(),
         list_sync_reversed(),
+        list_sync_half_leaving(),
         sequence(),
         mapped(),
     ]

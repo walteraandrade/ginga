@@ -1,3 +1,4 @@
+use core::ops::Range;
 use core::time::Duration;
 
 use crate::{Animatable, InOut, Motion, Phase, Transition};
@@ -414,14 +415,7 @@ fn match_keys<K: PartialEq, T>(
     incoming: &[(K, T)],
 ) -> (Vec<bool>, Vec<Option<usize>>) {
     let mut known = vec![None; incoming.len()];
-    // The first search looks at every item, from the front ahead and from
-    // the back behind; each later one at every item but the last match,
-    // which is claimed.
-    let mut from = Start {
-        ahead: 0,
-        behind: 0,
-        left: incoming.len(),
-    };
+    let mut from = Start::all(incoming.len());
     // Items no entry has claimed yet: once there are none, the entries left
     // all leave, and searching for them would only compare keys in vain.
     let mut unclaimed = incoming.len();
@@ -435,11 +429,7 @@ fn match_keys<K: PartialEq, T>(
             let found = search(incoming, &known, &entry.key, from);
             if let Some(at) = found {
                 known[at] = Some(index);
-                from = Start {
-                    ahead: if at + 1 == incoming.len() { 0 } else { at + 1 },
-                    behind: at,
-                    left: incoming.len() - 1,
-                };
+                from = Start::around(at, incoming.len());
                 unclaimed -= 1;
             }
             found.is_some()
@@ -448,16 +438,20 @@ fn match_keys<K: PartialEq, T>(
     (stays, known)
 }
 
-/// The unclaimed item of `incoming` whose key is `key`, searched both ways
-/// at once from where the last search ended: `start.ahead`, then the item
-/// before `start.behind`, then the one after `start.ahead`, and so on,
-/// wrapping around, until `start.left` items have been compared. A key that
-/// moved a few places from its neighbor, ahead or behind, is found in a few
-/// comparisons.
+/// The unclaimed item of `incoming` whose key is `key`. The search looks
+/// both ways first, [`NEAR`] items each way: `start.ahead`, then
+/// `start.behind`, then the item after `start.ahead`, then the one before
+/// `start.behind`, and so on. A key that moved a few places from its
+/// neighbor, ahead or behind, is found there in a few comparisons. Then it
+/// goes on ahead alone, wrapping around, until `start.left` items have been
+/// compared.
 ///
 /// Each step compares one key and checks the claim only on a match: a
 /// division to wrap, or a claim checked first, made the search of a reversal
-/// of 1,000 rows cost half as much again or double.
+/// of 1,000 rows cost half as much again or double. Going on ahead alone, in
+/// two ranges, keeps a search that finds nothing as cheap as before the
+/// search looked behind: looking both ways all along cost such a search, a
+/// key on its way out, about a third more.
 #[inline]
 fn search<K: PartialEq, T>(
     incoming: &[(K, T)],
@@ -471,34 +465,93 @@ fn search<K: PartialEq, T>(
         mut behind,
         mut left,
     } = start;
-    while left > 0 {
-        if incoming[ahead].0 == *key && known[ahead].is_none() {
+    let unclaimed = |at: usize| incoming[at].0 == *key && known[at].is_none();
+    for _ in 0..NEAR {
+        if left == 0 {
+            return None;
+        }
+        if unclaimed(ahead) {
             return Some(ahead);
         }
         left -= 1;
+        ahead = if ahead + 1 == len { 0 } else { ahead + 1 };
         if left == 0 {
-            break;
+            return None;
         }
-        ahead += 1;
-        if ahead == len {
-            ahead = 0;
-        }
-        behind = if behind == 0 { len - 1 } else { behind - 1 };
-        if incoming[behind].0 == *key && known[behind].is_none() {
+        if unclaimed(behind) {
             return Some(behind);
         }
         left -= 1;
+        behind = if behind == 0 { len - 1 } else { behind - 1 };
     }
-    None
+    // The items not yet compared run from `ahead` to `behind`, wrapping.
+    let end = ahead + left;
+    scan(
+        incoming,
+        known,
+        key,
+        ahead..end.min(len),
+        end.saturating_sub(len),
+    )
 }
 
-/// Where a [`search`] starts: the first item ahead, the item just after the
-/// first one behind, and how many items to compare.
+/// The unclaimed item of `incoming` whose key is `key`, in `first`, then in
+/// the items before `wrapped`. Out of line, so its loop has registers of its
+/// own: inlined into [`search`], it kept a pointer on the stack and loaded it
+/// on each step, which made a search that finds nothing cost a sixth more.
+#[inline(never)]
+fn scan<K: PartialEq, T>(
+    incoming: &[(K, T)],
+    known: &[Option<usize>],
+    key: &K,
+    first: Range<usize>,
+    wrapped: usize,
+) -> Option<usize> {
+    // Slices, so the loop checks no bounds.
+    let find = |range: Range<usize>| {
+        incoming[range.clone()]
+            .iter()
+            .zip(&known[range.clone()])
+            .position(|(item, claim)| item.0 == *key && claim.is_none())
+            .map(|at| range.start + at)
+    };
+    find(first).or_else(|| find(0..wrapped))
+}
+
+/// How many items a [`search`] compares each way before it goes on ahead
+/// alone: enough for a reversal, which finds each key one place behind,
+/// and for neighbors swapped, two places away.
+const NEAR: usize = 4;
+
+/// Where a [`search`] starts: the first item it compares ahead, the first it
+/// compares behind, and how many items it compares at most.
 #[derive(Clone, Copy)]
 struct Start {
     ahead: usize,
     behind: usize,
     left: usize,
+}
+
+impl Start {
+    /// The first search: from the front ahead and from the back behind,
+    /// every item.
+    fn all(len: usize) -> Self {
+        Start {
+            ahead: 0,
+            behind: len.saturating_sub(1),
+            left: len,
+        }
+    }
+
+    /// A search after a match at `at` of `len` items: from the items on
+    /// either side of it, every item but the match, which is claimed.
+    fn around(at: usize, len: usize) -> Self {
+        Start {
+            ahead: if at + 1 == len { 0 } else { at + 1 },
+            behind: if at == 0 { len - 1 } else { at - 1 },
+            left: len - 1,
+        }
+    }
 }
 
 /// The entries a `sync` takes out of the list, to put back in the new order.
@@ -1319,6 +1372,68 @@ ms        3       1       2
             );
             let expected: Vec<_> = swapped.into_iter().map(present).collect();
             assert_eq!(pairs.drawn, expected);
+
+            // One pair of neighbors swapped in the middle: the front walk
+            // takes the keys before it and fails on the pair. The first of
+            // the pair finds itself after a miss ahead and one behind, the
+            // second just behind after a miss ahead, the key after the pair
+            // after a miss each way, and the rest at once.
+            let mut one: Vec<u32> = (0..len).collect();
+            one.swap(size / 2, size / 2 + 1);
+            let swap = cost(len, one.iter().copied());
+            assert_eq!(swap.comparisons, size + 6, "swap one pair of {len}");
+            let expected: Vec<_> = one.into_iter().map(present).collect();
+            assert_eq!(swap.drawn, expected);
+
+            // Reversed with the middle key gone: the front walk fails, each
+            // key left finds itself after two comparisons as in a reversal,
+            // and the missing key, searched after a match, compares every
+            // item but the one just claimed, once.
+            let middle = len / 2;
+            let gone = cost(len, (0..len).rev().filter(|key| *key != middle));
+            assert_eq!(
+                gone.comparisons,
+                1 + 2 * (size - 1) + (size - 2),
+                "reverse {len} without {middle}"
+            );
+            // A key that leaves is put back once a key that came after it
+            // is placed: here, the first.
+            let expected: Vec<_> = [(middle, Phase::Exiting)]
+                .into_iter()
+                .chain((0..len).rev().filter(|key| *key != middle).map(present))
+                .collect();
+            assert_eq!(gone.drawn, expected);
+        }
+    }
+
+    #[test]
+    fn a_sync_to_any_order_of_a_short_list_keeps_every_row_and_draws_that_order() {
+        fn orders(keys: &[u32]) -> Vec<Vec<u32>> {
+            if keys.is_empty() {
+                return vec![Vec::new()];
+            }
+            let mut all = Vec::new();
+            for (index, first) in keys.iter().enumerate() {
+                let mut rest = keys.to_vec();
+                rest.remove(index);
+                for mut order in orders(&rest) {
+                    order.insert(0, *first);
+                    all.push(order);
+                }
+            }
+            all
+        }
+        for len in 0..=6 {
+            let keys: Vec<u32> = (0..len).collect();
+            for order in orders(&keys) {
+                let synced = cost(len, order.iter().copied());
+                let expected: Vec<_> = order.iter().map(|key| (*key, Phase::Present)).collect();
+                assert_eq!(synced.drawn, expected, "{keys:?} to {order:?}");
+                // Each old key is compared with each item once at most, and
+                // the front walk once more.
+                let bound = (len * len + len) as usize;
+                assert!(synced.comparisons <= bound, "{keys:?} to {order:?}");
+            }
         }
     }
 

@@ -318,10 +318,11 @@ impl<K: PartialEq, T> PresenceList<K, T> {
     ///
     /// Keys are compared a number of times linear in the length while the
     /// order is kept, with keys added anywhere, a few taken, or the end cut
-    /// off. Many keys missing from `items` before its end, such as the first
-    /// half or every other key, can cost comparisons quadratic in it, and so
-    /// can a reorder that moves keys back. Keys still on their way out count
-    /// as missing on each sync until they are gone.
+    /// off, and when it changes but each key lands near the one before it, as
+    /// in a reversal or neighbors swapped. Many keys missing from `items`
+    /// before its end, such as the first half or every other key, can cost
+    /// comparisons quadratic in it, and so can a shuffle. Keys still on their
+    /// way out count as missing on each sync until they are gone.
     pub fn sync(&mut self, items: impl IntoIterator<Item = (K, T)>, in_out: InOut, now: Duration) {
         self.sweep(now);
         let mut items = items.into_iter();
@@ -399,19 +400,28 @@ impl<K: PartialEq, T> PresenceList<K, T> {
 
 /// Matches each entry of `old` with the item of `incoming` that has its key.
 /// Gives, for each entry, whether it stays, and for each item, where its
-/// entry is in `old`, if it has one. Each search starts just after the last
-/// match and wraps around, and none starts once every item is claimed, so a
-/// list that keeps its order, with keys added anywhere, a few taken, or the
-/// end cut off, costs comparisons linear in its length. Each entry missing
-/// from `incoming` before every item is claimed searches all of it in vain,
-/// so many of them cost comparisons quadratic in the length, as does a
-/// reorder that moves keys back.
+/// entry is in `old`, if it has one. Each search starts at the last match and
+/// looks both ways from it, one item ahead, then one behind, wrapping around,
+/// and none starts once every item is claimed. So a list whose keys each land
+/// near the last one found costs comparisons linear in its length: one that
+/// keeps its order, with keys added anywhere, a few taken, or the end cut off,
+/// and one that is reversed or has neighbors swapped. Each entry missing from
+/// `incoming` before every item is claimed searches all of it in vain, so many
+/// of them cost comparisons quadratic in the length, as does a shuffle that
+/// sends keys far from their neighbors.
 fn match_keys<K: PartialEq, T>(
     old: &[Entry<K, T>],
     incoming: &[(K, T)],
 ) -> (Vec<bool>, Vec<Option<usize>>) {
     let mut known = vec![None; incoming.len()];
-    let mut cursor = 0;
+    // The first search looks at every item, from the front ahead and from
+    // the back behind; each later one at every item but the last match,
+    // which is claimed.
+    let mut from = Start {
+        ahead: 0,
+        behind: 0,
+        left: incoming.len(),
+    };
     // Items no entry has claimed yet: once there are none, the entries left
     // all leave, and searching for them would only compare keys in vain.
     let mut unclaimed = incoming.len();
@@ -422,18 +432,73 @@ fn match_keys<K: PartialEq, T>(
             if unclaimed == 0 {
                 return false;
             }
-            let found = (cursor..incoming.len())
-                .chain(0..cursor)
-                .find(|&at| incoming[at].0 == entry.key && known[at].is_none());
+            let found = search(incoming, &known, &entry.key, from);
             if let Some(at) = found {
                 known[at] = Some(index);
-                cursor = at + 1;
+                from = Start {
+                    ahead: if at + 1 == incoming.len() { 0 } else { at + 1 },
+                    behind: at,
+                    left: incoming.len() - 1,
+                };
                 unclaimed -= 1;
             }
             found.is_some()
         })
         .collect();
     (stays, known)
+}
+
+/// The unclaimed item of `incoming` whose key is `key`, searched both ways
+/// at once from where the last search ended: `start.ahead`, then the item
+/// before `start.behind`, then the one after `start.ahead`, and so on,
+/// wrapping around, until `start.left` items have been compared. A key that
+/// moved a few places from its neighbor, ahead or behind, is found in a few
+/// comparisons.
+///
+/// Each step compares one key and checks the claim only on a match: a
+/// division to wrap, or a claim checked first, made the search of a reversal
+/// of 1,000 rows cost half as much again or double.
+#[inline]
+fn search<K: PartialEq, T>(
+    incoming: &[(K, T)],
+    known: &[Option<usize>],
+    key: &K,
+    start: Start,
+) -> Option<usize> {
+    let len = incoming.len();
+    let Start {
+        mut ahead,
+        mut behind,
+        mut left,
+    } = start;
+    while left > 0 {
+        if incoming[ahead].0 == *key && known[ahead].is_none() {
+            return Some(ahead);
+        }
+        left -= 1;
+        if left == 0 {
+            break;
+        }
+        ahead += 1;
+        if ahead == len {
+            ahead = 0;
+        }
+        behind = if behind == 0 { len - 1 } else { behind - 1 };
+        if incoming[behind].0 == *key && known[behind].is_none() {
+            return Some(behind);
+        }
+        left -= 1;
+    }
+    None
+}
+
+/// Where a [`search`] starts: the first item ahead, the item just after the
+/// first one behind, and how many items to compare.
+#[derive(Clone, Copy)]
+struct Start {
+    ahead: usize,
+    behind: usize,
+    left: usize,
 }
 
 /// The entries a `sync` takes out of the list, to put back in the new order.
@@ -1145,9 +1210,9 @@ ms        3       1       2
                 ..
             } = cost(len, (len..=len).chain(0..len));
             // The front walk fails on the first key; the first old key then
-            // misses the new one before finding itself, and the rest find
-            // themselves at once.
-            assert_eq!(count, size + 2, "insert at the front of {len}");
+            // misses the new one ahead and the last item behind before
+            // finding itself, and the rest find themselves at once.
+            assert_eq!(count, size + 3, "insert at the front of {len}");
             let expected: Vec<_> = [(len, Phase::Entering)]
                 .into_iter()
                 .chain((0..len).map(present))
@@ -1189,14 +1254,14 @@ ms        3       1       2
                 .collect();
             assert_eq!(drawn, expected);
 
-            // The front walk fails on the first key, which then searches all
-            // the items to find itself at the back. The next search starts
-            // after it, wraps to the front, and each key after finds itself at
-            // once, so the key moved back costs one pass and no more.
+            // The front walk fails on the first key, which then misses the
+            // front ahead and finds itself behind, at the back. The next
+            // search starts after it, wraps to the front, and each key after
+            // finds itself at once.
             let moved = cost(len, (1..len).chain([0]));
             assert_eq!(
                 moved.comparisons,
-                2 * size,
+                size + 2,
                 "move the front of {len} to the back"
             );
             assert_eq!(moved.visits, size, "move the front of {len} to the back");
@@ -1223,6 +1288,37 @@ ms        3       1       2
                 })
                 .collect();
             assert_eq!(cut.drawn, expected);
+        }
+    }
+
+    #[test]
+    fn a_reorder_that_keeps_neighbors_near_compares_keys_a_number_of_times_linear_in_the_length() {
+        for len in [1_000, 4_000] {
+            let size = len as usize;
+            let present = |key| (key, Phase::Present);
+
+            // The front walk fails on the first key, which misses the front
+            // ahead and finds itself at the back, behind. Each key after
+            // misses the one just claimed ahead and finds itself the next
+            // place behind.
+            let reversed = cost(len, (0..len).rev());
+            assert_eq!(reversed.comparisons, 2 * size + 1, "reverse {len}");
+            let expected: Vec<_> = (0..len).rev().map(present).collect();
+            assert_eq!(reversed.drawn, expected);
+
+            // Every pair of neighbors swapped: the front walk fails on the
+            // first key. The first of each pair searches two places each way
+            // and finds itself the third ahead, the first pair's one sooner;
+            // the second finds itself just behind, after one miss ahead.
+            let swapped: Vec<u32> = (0..len).map(|key| key ^ 1).collect();
+            let pairs = cost(len, swapped.iter().copied());
+            assert_eq!(
+                pairs.comparisons,
+                7 * size / 2 - 1,
+                "swap every pair of {len}"
+            );
+            let expected: Vec<_> = swapped.into_iter().map(present).collect();
+            assert_eq!(pairs.drawn, expected);
         }
     }
 

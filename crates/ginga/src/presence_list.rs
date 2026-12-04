@@ -1460,6 +1460,14 @@ ms        3       1       2
                 2 * size - 1,
                 "a new key before each of {len}"
             );
+            // Each old key misses the new one ahead of it and finds itself
+            // next, as when the search only went ahead; the front walk fails
+            // once.
+            assert_eq!(
+                interleaved.comparisons,
+                2 * size + 1,
+                "a new key before each of {len}"
+            );
             let expected: Vec<_> = (0..len)
                 .flat_map(|key| [(len + key, Phase::Entering), (key, Phase::Present)])
                 .collect();
